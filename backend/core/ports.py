@@ -296,6 +296,7 @@ class LazyDeskPort:
         quote: Quote,
         *,
         mode: str | None = None,
+        vault: Mapping[str, Any] | None = None,
     ) -> Mapping[str, Any]:
         payload = _quote_payload(quote)
         values: dict[str, Any] = {
@@ -306,6 +307,8 @@ class LazyDeskPort:
         }
         if mode is not None:
             values["mode"] = mode
+        if vault is not None:
+            values["vault"] = dict(vault)
         return self._call(
             ("build", "build_fill", "build_payout"),
             values,
@@ -510,6 +513,52 @@ class LazyChainPort:
             if exc.code != CHAIN_UNAVAILABLE:
                 raise
         return self._http("POST", "/verify-receipt", body=values)
+
+    def build_vault_setup(
+        self,
+        owner: str,
+        destination: str,
+        *,
+        per_tx_max_usdc: int = 5_000_000,
+        window_cap_usdc: int = 10_000_000,
+        approval_threshold_usdc: int = 0,
+    ) -> Mapping[str, Any]:
+        values = {
+            "owner": owner,
+            "destination": destination,
+            "per_tx_max_usdc": per_tx_max_usdc,
+            "window_cap_usdc": window_cap_usdc,
+            "approval_threshold_usdc": approval_threshold_usdc,
+        }
+        self._load()
+        try:
+            return self._call(("build_vault_setup",), values, ())
+        except NairaError as exc:
+            if exc.code != CHAIN_UNAVAILABLE:
+                raise
+        return self._http("POST", "/build-vault-setup", body=values)
+
+    def attest_vault(self, mandate: str, code_hash: str | None = None) -> Mapping[str, Any]:
+        values: dict[str, Any] = {"mandate": mandate}
+        if code_hash:
+            values["code_hash"] = code_hash
+        self._load()
+        try:
+            return self._call(("attest_vault",), values, ())
+        except NairaError as exc:
+            if exc.code != CHAIN_UNAVAILABLE:
+                raise
+        return self._http("POST", "/attest-vault", body=values)
+
+    def build_vault_deposit(self, owner: str, amount: int) -> Mapping[str, Any]:
+        values = {"owner": owner, "amount": amount}
+        self._load()
+        try:
+            return self._call(("build_vault_deposit",), values, ())
+        except NairaError as exc:
+            if exc.code != CHAIN_UNAVAILABLE:
+                raise
+        return self._http("POST", "/build-vault-deposit", body=values)
 
     def health(self) -> Mapping[str, Any]:
         self._load()

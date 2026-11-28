@@ -145,7 +145,19 @@ CREATE TABLE IF NOT EXISTS metrics (
 );
 """
 
-MIGRATIONS: dict[int, str] = {1: _MIGRATION_1}
+_MIGRATION_2 = """
+CREATE TABLE IF NOT EXISTS vaults (
+    payer       TEXT PRIMARY KEY,
+    mandate     TEXT NOT NULL,
+    vault_token TEXT NOT NULL,
+    tracker     TEXT NOT NULL,
+    attestation TEXT NOT NULL,
+    agent       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+"""
+
+MIGRATIONS: dict[int, str] = {1: _MIGRATION_1, 2: _MIGRATION_2}
 
 
 def _json(value: Any) -> str:
@@ -187,6 +199,7 @@ class Store:
         self.metrics = MetricRepo(self)
         self.batches = BatchRepo(self)
         self.wallet_links = WalletLinkRepo(self)
+        self.vaults = VaultRepo(self)
 
     # ------------------------------------------------------------------ plumbing
     def _configure(self) -> None:
@@ -890,6 +903,53 @@ class TokenRepo(_Repo):
     def purge(self, now_epoch: int) -> int:
         cur = self._write("DELETE FROM tokens WHERE expires_at <= ?", (int(now_epoch),))
         return cur.rowcount
+
+
+# --------------------------------------------------------------------- vaults
+class VaultRepo:
+    """One mandate vault per payer, created by the owner's wallet."""
+
+    def __init__(self, store: "Store") -> None:
+        self._store = store
+
+    def upsert(
+        self,
+        *,
+        payer: str,
+        mandate: str,
+        vault_token: str,
+        tracker: str,
+        attestation: str,
+        agent: str,
+    ) -> dict[str, Any]:
+        self._store._write(
+            """
+            INSERT INTO vaults (payer, mandate, vault_token, tracker, attestation, agent, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(payer) DO UPDATE SET
+                mandate = excluded.mandate,
+                vault_token = excluded.vault_token,
+                tracker = excluded.tracker,
+                attestation = excluded.attestation,
+                agent = excluded.agent
+            """,
+            (payer, mandate, vault_token, tracker, attestation, agent, utcnow_iso()),
+        )
+        record = self.get(payer)
+        assert record is not None
+        return record
+
+    def get(self, payer: str) -> dict[str, Any] | None:
+        row = self._store.query_one(
+            "SELECT payer, mandate, vault_token, tracker, attestation, agent, created_at "
+            "FROM vaults WHERE payer = ?",
+            (payer,),
+        )
+        return dict(row) if row else None
+
+    def delete(self, payer: str) -> bool:
+        cur = self._store._write("DELETE FROM vaults WHERE payer = ?", (payer,))
+        return cur.rowcount == 1
 
 
 # -------------------------------------------------------------------- metrics

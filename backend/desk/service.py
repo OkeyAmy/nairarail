@@ -590,6 +590,7 @@ class DeskService:
         quote: Mapping[str, Any],
         *,
         mode: str | None = None,
+        vault: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build the unsigned fill for a quote.
 
@@ -663,6 +664,8 @@ class DeskService:
         supports_mode = self._accepts_mode(self.chain.build_fill)
         if supports_mode:
             call["mode"] = resolved_mode
+            if vault is not None:
+                call["vault"] = dict(vault)
         elif resolved_mode == "vault":
             raise DeskError(
                 CODE_VALIDATION, "chain adapter does not support vault mode"

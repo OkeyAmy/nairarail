@@ -41,6 +41,8 @@ WEB_DIST_DIR = REPO_ROOT / "web" / "dist"
 ASSET_TYPES = {
     "app.js": "text/javascript; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
+    "vault-setup.js": "text/javascript; charset=utf-8",
+    "vault-setup.css": "text/css; charset=utf-8",
 }
 
 DIST_ALLOWED_PREFIXES = ("assets", "images", "logos", "flags")
@@ -412,6 +414,16 @@ def app_css(request: Request) -> Response:
     return _asset(request, "app.css")
 
 
+@router.get("/app/static/vault-setup.js", response_class=FileResponse)
+def vault_setup_js(request: Request) -> Response:
+    return _asset(request, "vault-setup.js")
+
+
+@router.get("/app/static/vault-setup.css", response_class=FileResponse)
+def vault_setup_css(request: Request) -> Response:
+    return _asset(request, "vault-setup.css")
+
+
 @router.get("/app/static/{asset:path}")
 def missing_asset(asset: str) -> Response:
     # Only the two explicit files above are served. Everything else 404s so a
@@ -427,6 +439,19 @@ def _asset(request: Request, name: str) -> Response:
         path,
         media_type=ASSET_TYPES[name],
         headers=_headers(_config(request), cache="no-cache"),
+    )
+
+
+@router.get("/vault-setup", response_class=HTMLResponse)
+def vault_setup_page(request: Request) -> Response:
+    config = _config(request)
+    path = STATIC_DIR / "vault-setup.html"
+    if not path.is_file():
+        return _json_error(404, "vault setup page not found")
+    return FileResponse(
+        path,
+        media_type="text/html; charset=utf-8",
+        headers=_headers(config),
     )
 
 

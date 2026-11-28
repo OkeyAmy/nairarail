@@ -12,7 +12,7 @@ them.
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Mapping
 
 import httpx
 
@@ -275,6 +275,7 @@ class ChainClient:
         nonce: str,
         *,
         mode: str | None = None,
+        vault: Mapping[str, Any] | None = None,
     ) -> dict:
         """Build the unsigned atomic fill. Returns the adapter envelope.
 
@@ -295,9 +296,50 @@ class ChainClient:
         resolved = _mode(mode)
         if resolved is not None:
             payload["mode"] = resolved
+        if vault is not None:
+            payload["vault"] = dict(vault)
         body = self._request("POST", "/build-fill", json=payload)
         body["legs"] = body.get("legs", [])
         return body
+
+    def build_vault_setup(
+        self,
+        owner: str,
+        destination: str,
+        *,
+        per_tx_max_usdc: int = 5_000_000,
+        window_cap_usdc: int = 10_000_000,
+        approval_threshold_usdc: int = 0,
+    ) -> dict:
+        return self._request(
+            "POST",
+            "/build-vault-setup",
+            json={
+                "owner": _pubkey(owner, "owner"),
+                "destination": _pubkey(destination, "destination"),
+                "per_tx_max_usdc": _amount(per_tx_max_usdc, "per_tx_max_usdc"),
+                "window_cap_usdc": _amount(window_cap_usdc, "window_cap_usdc"),
+                "approval_threshold_usdc": _amount(
+                    approval_threshold_usdc, "approval_threshold_usdc"
+                ),
+            },
+        )
+
+    def attest_vault(self, mandate: str, code_hash: str | None = None) -> dict:
+        payload: dict[str, Any] = {"mandate": _pubkey(mandate, "mandate")}
+        if code_hash:
+            payload["code_hash"] = code_hash
+        return self._request("POST", "/attest-vault", json=payload)
+
+    def build_vault_deposit(self, owner: str, amount: int) -> dict:
+        return self._request(
+            "POST",
+            "/build-vault-deposit",
+            json={
+                "owner": _pubkey(owner, "owner"),
+                "amount": _amount(amount, "amount"),
+            },
+        )
 
     def submit_fill(
         self,

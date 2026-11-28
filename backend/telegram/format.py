@@ -1182,8 +1182,9 @@ def vault_status_text(status: Mapping[str, Any]) -> str:
     else:
         lines.append("")
         lines.append(
-            "Vault mode is not configured on this deployment. Use /pay with "
-            "your wallet instead."
+            "You do not have a vault yet. Create one in the web app at "
+            "https://nairarail.okeyamy.xyz/vault-setup. Use /pay with your "
+            "wallet until then."
         )
     return "\n".join(lines)
 

@@ -277,7 +277,27 @@ function VaultCard({
     if (!payeeId && payees[0]?.id) setPayeeId(payees[0].id);
   }, [payees, payeeId]);
 
-  if (!status?.configured) return null;
+  if (!status) return null;
+  if (!status.configured) {
+    return (
+      <div className="surface rounded-2xl p-4 sm:p-5">
+        <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+          Mandate vault
+        </p>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+          Create a USDC vault owned by the NairaRail guard program. Your wallet signs the limits once;
+          the agent can then pay inside them without asking for a signature every time.
+        </p>
+        <a
+          href="/vault-setup"
+          className="pressable mt-3 inline-block rounded-xl px-4 py-2 text-sm font-semibold"
+          style={{ background: "var(--brand)", color: "var(--brand-ink)" }}
+        >
+          Create your vault
+        </a>
+      </div>
+    );
+  }
   const payee = payees.find((p) => p.id === payeeId);
 
   async function pay() {

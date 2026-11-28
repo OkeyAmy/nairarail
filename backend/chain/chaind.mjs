@@ -14,6 +14,7 @@
 
 import fs from "node:fs";
 import http from "node:http";
+import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +42,20 @@ import {
   trackerPda,
   vaultTokenPda,
 } from "./fill.mjs";
-import { decodeMandateInfo, decodeTracker } from "../../programs/mandate/client/lib.mjs";
+import {
+  decodeMandateInfo,
+  decodeTracker,
+  decodeAttestation,
+  mandatePda,
+  vaultPda,
+  associatedTokenAddress,
+  ixInitialize,
+  ixSetAttestation,
+  ixAttest,
+  ixSetLimits,
+  ixAddDestination,
+  ixDepositSpl,
+} from "../../programs/mandate/client/lib.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const requireFromHere = createRequire(import.meta.url);
@@ -63,7 +77,7 @@ const bs58 = (() => {
     return requireFromHere(path.resolve(WEB3_PATH, "../bs58"));
   }
 })();
-const { Connection, Keypair, PublicKey, Transaction } = web3;
+const { Connection, Keypair, PublicKey, Transaction, SystemProgram, sendAndConfirmTransaction } = web3;
 
 const env = process.env;
 const intEnv = (name, fallback) => {
@@ -98,6 +112,8 @@ const CFG = {
   agentMode: AGENT_MODE,
   maxFillUsdc: intEnv("NR_MAX_FILL_USDC", 50_000_000),
   simulate: (env.NR_SIMULATE ?? "1") === "1",
+  attestationKeypair:
+    env.NR_ATTESTATION_KEYPAIR || "/home/opc/registrar.json",
   confirmTimeoutMs: intEnv("NR_CONFIRM_TIMEOUT_MS", 60_000),
   vault: {
     mandate: strEnv("NR_MANDATE"),
@@ -188,6 +204,14 @@ const readPubkey = (value, field) => {
   }
 };
 
+const REGISTRAR = (() => {
+  try {
+    return loadKeypair(CFG.attestationKeypair, "attestation registrar");
+  } catch {
+    return null;
+  }
+})();
+
 const vaultMissing = () => {
   const missing = [];
   if (!CFG.vault.mandate) missing.push("NR_MANDATE");
@@ -222,7 +246,39 @@ const assertVaultConfig = () => {
 
 // Validate that any configured account address is the PDA derived from the
 // mandate, and return the canonical addresses the program will accept.
-const vaultContext = () => {
+const vaultContext = (spec = null) => {
+  if (spec) {
+    if (!spec.mandate || !spec.owner) {
+      throw new ChainError("VALIDATION", "vault mandate and owner are required");
+    }
+    const mandate = parsePubkey(spec.mandate, "vault.mandate");
+    const owner = parsePubkey(spec.owner, "vault.owner");
+    const vaultToken = vaultTokenPda(mandate, USDC_MINT);
+    const tracker = trackerPda(mandate);
+    const attestation = attestPda(mandate);
+    for (const [name, raw, expected] of [
+      ["vault.vault_token", spec.vault_token, vaultToken],
+      ["vault.tracker", spec.tracker, tracker],
+      ["vault.attestation", spec.attestation, attestation],
+    ]) {
+      if (!raw) continue;
+      const provided = parsePubkey(raw, name);
+      if (!provided.equals(expected)) {
+        throw new ChainError("VALIDATION", `${name} is not the mandate's PDA`, {
+          provided: provided.toBase58(),
+          expected: expected.toBase58(),
+        });
+      }
+    }
+    return {
+      mandate,
+      agent: AGENT.publicKey,
+      owner,
+      vaultToken,
+      tracker,
+      attestation,
+    };
+  }
   assertVaultConfig();
   const mandate = new PublicKey(CFG.vault.mandate);
   const owner = new PublicKey(CFG.vault.owner);
@@ -501,6 +557,200 @@ const handleBalances = async (url) => {
   return { ok: true, ...balances };
 };
 
+const asKey32 = (value, field) => {
+  if (!value) return null;
+  const raw = typeof value === "string" ? Buffer.from(value.replace(/^0x/, ""), "hex") : Buffer.from(value);
+  if (raw.length !== 32) {
+    throw new ChainError("VALIDATION", `${field} must be 32 bytes`, { field });
+  }
+  return raw;
+};
+
+const handleBuildVaultSetup = async (body) => {
+  if (!AGENT) {
+    throw new ChainError("VAULT_NOT_CONFIGURED", "agent keypair is not loaded", {}, 503);
+  }
+  if (!REGISTRAR) {
+    throw new ChainError("VAULT_NOT_CONFIGURED", "attestation registrar keypair is not loaded", {}, 503);
+  }
+  const owner = parsePubkey(requireString(body, "owner"), "owner");
+  const destination = parsePubkey(requireString(body, "destination"), "destination");
+  const perTx = toBaseUnits(body.per_tx_max_usdc ?? "5000000", "per_tx_max_usdc");
+  const windowCap = toBaseUnits(body.window_cap_usdc ?? "10000000", "window_cap_usdc");
+  const approval = toBaseUnits(body.approval_threshold_usdc ?? "0", "approval_threshold_usdc");
+  if (perTx <= 0n || windowCap <= 0n) {
+    throw new ChainError("VALIDATION", "caps must be > 0");
+  }
+  if (perTx > windowCap) {
+    throw new ChainError("VALIDATION", "per-payout cap cannot exceed the window cap");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const codeHash = crypto.randomBytes(32);
+  const policyHash = crypto.randomBytes(32);
+  const mandate = mandatePda(owner, AGENT.publicKey);
+  const init = ixInitialize({
+    owner,
+    agent: AGENT.publicKey,
+    codeHash,
+    policyHash,
+    expiresAt: now + 30 * 86400,
+    attestMaxAge: 604800,
+  });
+  const ixs = [
+    init.ix,
+    ixSetAttestation({
+      owner,
+      mandate,
+      expectedVersion: 1,
+      mode: 1,
+      registrar: REGISTRAR.publicKey,
+      maxAgeSecs: 604800,
+    }),
+    ixSetLimits({
+      owner,
+      mandate,
+      expectedVersion: 2,
+      mint: USDC_MINT,
+      perTxMax: perTx,
+      windowCap,
+      approvalThreshold: approval,
+    }),
+    ixAddDestination({
+      owner,
+      mandate,
+      expectedVersion: 3,
+      destination,
+    }),
+  ];
+  const tx = new Transaction().add(...ixs);
+  tx.feePayer = owner;
+  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+  return {
+    ok: true,
+    tx_base64: tx
+      .serialize({ requireAllSignatures: false, verifySignatures: false })
+      .toString("base64"),
+    mandate: mandate.toBase58(),
+    vault: vaultPda(mandate, USDC_MINT).toBase58(),
+    vault_token: vaultTokenPda(mandate, USDC_MINT).toBase58(),
+    tracker: trackerPda(mandate).toBase58(),
+    attestation: attestPda(mandate).toBase58(),
+    agent: AGENT.publicKey.toBase58(),
+    code_hash: codeHash.toString("hex"),
+    policy_hash: policyHash.toString("hex"),
+    expires_at: now + 30 * 86400,
+  };
+};
+
+const handleAttestVault = async (body) => {
+  if (!AGENT || !REGISTRAR) {
+    throw new ChainError("VAULT_NOT_CONFIGURED", "attestation signer is not loaded", {}, 503);
+  }
+  const mandate = parsePubkey(requireString(body, "mandate"), "mandate");
+  const mandateAi = await connection.getAccountInfo(mandate, "confirmed");
+  if (!mandateAi) {
+    throw new ChainError("NOT_FOUND", "mandate account does not exist", {
+      mandate: mandate.toBase58(),
+    });
+  }
+  const info = decodeMandateInfo(mandateAi);
+  if (!info.attestation.registrar.equals(REGISTRAR.publicKey)) {
+    throw new ChainError(
+      "SIGNING_REFUSED",
+      "this registrar is not the mandate's attestation registrar",
+      {
+        configured: REGISTRAR.publicKey.toBase58(),
+        on_chain: info.attestation.registrar.toBase58(),
+      },
+      403,
+    );
+  }
+  const attestation = attestPda(mandate);
+  const ai = await connection.getAccountInfo(attestation, "confirmed");
+  if (!ai) {
+    throw new ChainError("NOT_FOUND", "attestation account does not exist");
+  }
+  const record = decodeAttestation(ai);
+  const codeHash = asKey32(body.code_hash, "code_hash") || record.codeHash;
+  const now = Math.floor(Date.now() / 1000);
+  const maxAge = Math.max(60, Math.min(Number(info.attestation.maxAgeSecs) || 3600, 604800));
+  const ix = ixAttest({
+    registrar: REGISTRAR.publicKey,
+    mandate,
+    attestation,
+    codeHash,
+    quoteSha256: record.quoteSha256,
+    issuedAt: now,
+    expiresAt: now + maxAge,
+    seq: BigInt(record.seq) + 1n,
+  });
+  const tx = new Transaction().add(ix);
+  tx.feePayer = AGENT.publicKey;
+  const sig = await sendAndConfirmTransaction(connection, tx, [REGISTRAR, AGENT], {
+    commitment: "confirmed",
+  });
+  return {
+    ok: true,
+    signature: sig,
+    mandate: mandate.toBase58(),
+    attestation: attestation.toBase58(),
+    expires_at: now + maxAge,
+  };
+};
+
+const handleBuildVaultDeposit = async (body) => {
+  if (!AGENT) {
+    throw new ChainError("VAULT_NOT_CONFIGURED", "agent keypair is not loaded", {}, 503);
+  }
+  const owner = parsePubkey(requireString(body, "owner"), "owner");
+  const amount = toBaseUnits(body.amount ?? body.amount_usdc, "amount");
+  if (amount <= 0n) throw new ChainError("VALIDATION", "amount must be > 0");
+  const mandate = mandatePda(owner, AGENT.publicKey);
+  const mandateAi = await connection.getAccountInfo(mandate, "confirmed");
+  if (!mandateAi) {
+    throw new ChainError("NOT_FOUND", "create the vault before depositing", {
+      mandate: mandate.toBase58(),
+    });
+  }
+  const info = decodeMandateInfo(mandateAi);
+  if (!info.owner.equals(owner)) {
+    throw new ChainError("SIGNING_REFUSED", "owner does not match the mandate");
+  }
+  const vault = vaultPda(mandate, USDC_MINT);
+  const vaultToken = vaultTokenPda(mandate, USDC_MINT);
+  const depositorToken = associatedTokenAddress(
+    USDC_MINT,
+    owner,
+    TOKEN_PROGRAM_ID,
+    ATA_PROGRAM_ID,
+  );
+  const ix = ixDepositSpl({
+    depositor: owner,
+    mandate,
+    vault,
+    mint: USDC_MINT,
+    depositorToken,
+    vaultToken,
+    tokenProgram: TOKEN_PROGRAM_ID,
+    associatedTokenProgram: ATA_PROGRAM_ID,
+    amount,
+  });
+  const tx = new Transaction().add(ix);
+  tx.feePayer = owner;
+  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+  return {
+    ok: true,
+    tx_base64: tx
+      .serialize({ requireAllSignatures: false, verifySignatures: false })
+      .toString("base64"),
+    mandate: mandate.toBase58(),
+    vault: vault.toBase58(),
+    vault_token: vaultToken.toBase58(),
+    depositor_token: depositorToken.toBase58(),
+    amount: amount.toString(),
+  };
+};
+
 const handleBuildFill = async (body) => {
   const mode = resolveMode(body.mode, CFG.agentMode);
   if (mode === "vault") return handleBuildVaultFill(body);
@@ -600,7 +850,7 @@ const handleBuildPayerFill = async (body) => {
 };
 
 const handleBuildVaultFill = async (body) => {
-  const { mandate, agent, owner, vaultToken, tracker, attestation } = vaultContext();
+  const { mandate, agent, owner, vaultToken, tracker, attestation } = vaultContext(body.vault || null);
 
   const deskKey = parsePubkey(requireString(body, "desk"), "desk");
   if (deskKey.toBase58() !== CFG.deskWallet) {
@@ -1207,6 +1457,9 @@ const ROUTES = {
   "GET /health": handleHealth,
   "GET /balances": handleBalances,
   "POST /build-fill": handleBuildFill,
+  "POST /build-vault-setup": handleBuildVaultSetup,
+  "POST /attest-vault": handleAttestVault,
+  "POST /build-vault-deposit": handleBuildVaultDeposit,
   "POST /submit-fill": handleSubmitFill,
   "POST /verify-receipt": handleVerifyReceipt,
 };

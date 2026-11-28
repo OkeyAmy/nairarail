@@ -138,10 +138,32 @@ class PayoutTxResponse(ApiModel):
 
 
 class VaultPayRequest(ApiModel):
-    """One policy-checked payout from the configured mandate vault."""
+    """One policy-checked payout from the payer's mandate vault."""
 
     payee_id: NonEmpty
     amount_usdc: PositiveAmount
+
+
+class VaultSetupRequest(ApiModel):
+    """Owner-signed mandate creation for the authenticated payer."""
+
+    payee_id: NonEmpty
+    per_tx_max_usdc: PositiveAmount = 5_000_000
+    window_cap_usdc: PositiveAmount = 10_000_000
+    approval_threshold_usdc: NonNegative = 0
+
+
+class VaultDepositRequest(ApiModel):
+    amount_usdc: PositiveAmount
+
+
+class VaultFinalizeRequest(ApiModel):
+    mandate: NonEmpty
+    vault_token: NonEmpty
+    tracker: NonEmpty
+    attestation: NonEmpty
+    agent: NonEmpty
+    code_hash: str | None = None
 
 
 class BatchCreate(ApiModel):

@@ -1,0 +1,86 @@
+:root {
+  --paper: #f7f7f2;
+  --ink: #0a0a08;
+  --muted: #5b5b52;
+  --line: #d8d5c6;
+  --lime: #d9ff54;
+  --green: #0c5c3d;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 32px 18px;
+}
+.card {
+  width: min(720px, 100%);
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 34px;
+}
+.back { font-size: 14px; color: var(--muted); text-decoration: none; }
+.micro {
+  margin: 26px 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+h1 {
+  margin: 12px 0 10px;
+  font-family: "Instrument Serif", Georgia, serif;
+  font-weight: 400;
+  font-size: 58px;
+  line-height: .95;
+  letter-spacing: -.02em;
+}
+h2 { margin: 30px 0 10px; font-size: 20px; }
+.lede, .hint { color: var(--muted); line-height: 1.5; font-size: 15px; }
+.hint { font-size: 13px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+select, input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 11px 12px;
+  font: inherit;
+}
+button.primary, a.primary {
+  display: inline-block;
+  margin-top: 20px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--lime);
+  color: var(--ink);
+  padding: 13px 18px;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.primary:disabled { opacity: .55; cursor: wait; }
+.notice {
+  margin-top: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.notice.error { border-color: #e2b4a9; background: #fff1ed; color: #8a2d1b; }
+.notice.ok { border-color: #b9d7c6; background: #eff8f2; color: var(--green); }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+@media (max-width: 620px) {
+  .grid { grid-template-columns: 1fr; }
+  .card { padding: 22px; }
+  h1 { font-size: 44px; }
+}

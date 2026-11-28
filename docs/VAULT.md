@@ -75,6 +75,6 @@ builds a review card. Tap **Run vault payout** to confirm. The bot pays from the
 
 ## Current devnet deployment
 
-This build runs one provisioned vault for the agent, funded with test USDC on Solana devnet. The program supports a vault per owner; self-serve vault creation and deposit from the web app is the next step. Mainnet and bank redemption are not part of this build.
+Each payer creates their own vault from the web app at `/vault-setup`. The owner wallet signs the mandate once and deposits USDC; the agent key is authorised on that mandate. The program derives the mandate, vault, tracker and attestation accounts from the owner and the agent, so every payer has a separate vault. The owner can freeze it, withdraw, rotate the agent and change the caps. Mainnet and bank redemption are not part of this build.
 
 Program: `7XwNTpt5CFC7Z7S9US2Uts3C9yzH5XWPE6etYznZnn8`

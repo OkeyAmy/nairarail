@@ -34,7 +34,10 @@ from .schemas import (
     PayoutTxResponse,
     QuoteCreate,
     QuoteOut,
+    VaultDepositRequest,
+    VaultFinalizeRequest,
     VaultPayRequest,
+    VaultSetupRequest,
     ReceiptOut,
 )
 
@@ -254,22 +257,91 @@ __all__ = ["router"]
 # --------------------------------------------------------------------- vault
 @router.get("/v1/vault")
 def get_vault(
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
     chain: Annotated[ChainPort, Depends(get_chain)],
 ) -> dict[str, object]:
-    """The configured mandate vault, as the chain adapter sees it."""
+    """The caller's own mandate vault, if they have created one."""
 
-    health = chain.health()
+    record = store.vaults.get(payer)
+    if record is None:
+        return {
+            "ok": True,
+            "configured": False,
+            "cluster": chain.health().get("cluster"),
+            "owner": payer,
+        }
     return {
         "ok": True,
-        "configured": bool(health.get("vault_configured")),
-        "cluster": health.get("cluster"),
-        "mandate": health.get("mandate"),
-        "owner": health.get("owner"),
-        "vault_token": health.get("vault_token"),
-        "tracker": health.get("tracker"),
-        "attestation": health.get("attestation"),
+        "configured": True,
+        "cluster": chain.health().get("cluster"),
+        "owner": record["payer"],
+        "mandate": record["mandate"],
+        "vault_token": record["vault_token"],
+        "tracker": record["tracker"],
+        "attestation": record["attestation"],
+        "agent": record["agent"],
         "agent_mode": "vault",
     }
+
+
+@router.post("/v1/vault/setup")
+def setup_vault(
+    payload: VaultSetupRequest,
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+    chain: Annotated[ChainPort, Depends(get_chain)],
+) -> dict[str, object]:
+    """Build the owner-signed initialize + policy transaction.
+
+    The returned transaction creates the payer's own mandate, sets the USDC
+    caps and allowlists one saved payee. The wallet signs it; nothing is
+    registered until ``/v1/vault/finalize`` confirms the on-chain accounts.
+    """
+
+    payee = store.payees.get_for_payer(payload.payee_id, payer)
+    if payee is None:
+        raise NairaError(NOT_FOUND, "payee not found", detail={"payee_id": payload.payee_id})
+    built = chain.build_vault_setup(
+        payer,
+        payee.wallet,
+        per_tx_max_usdc=payload.per_tx_max_usdc,
+        window_cap_usdc=payload.window_cap_usdc,
+        approval_threshold_usdc=payload.approval_threshold_usdc,
+    )
+    return dict(built)
+
+
+@router.post("/v1/vault/deposit")
+def deposit_to_vault(
+    payload: VaultDepositRequest,
+    payer: Annotated[str, Depends(get_payer)],
+    chain: Annotated[ChainPort, Depends(get_chain)],
+) -> dict[str, object]:
+    """Build the owner-signed USDC deposit into the payer's vault."""
+
+    return dict(chain.build_vault_deposit(payer, payload.amount_usdc))
+
+
+@router.post("/v1/vault/finalize")
+def finalize_vault(
+    payload: VaultFinalizeRequest,
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+    chain: Annotated[ChainPort, Depends(get_chain)],
+) -> dict[str, object]:
+    """Attest the newly created mandate and remember it for this payer."""
+
+    attested = chain.attest_vault(payload.mandate, payload.code_hash)
+    record = store.vaults.upsert(
+        payer=payer,
+        mandate=payload.mandate,
+        vault_token=payload.vault_token,
+        tracker=payload.tracker,
+        attestation=payload.attestation,
+        agent=payload.agent,
+    )
+    return {"ok": True, "vault": record, "attestation": attested}
 
 
 @router.post("/v1/vault/pay")
@@ -279,6 +351,7 @@ def pay_from_vault(
     store: Annotated[Store, Depends(get_store)],
     config: Annotated[Config, Depends(get_config)],
     desk: Annotated[DeskPort, Depends(get_desk)],
+    chain: Annotated[ChainPort, Depends(get_chain)],
 ) -> dict[str, object]:
     """Run one vault payout through the same policy engine as the agent.
 
@@ -290,6 +363,26 @@ def pay_from_vault(
 
     from ..agent.tools import ToolContext, ToolError, execute_decision
 
+    record = store.vaults.get(payer)
+    if record is None:
+        raise NairaError(
+            "NOT_CONFIGURED",
+            "create your vault in the web app first",
+            status=409,
+        )
+    # Keep the registrar attestation fresh before a spend. A failure here does
+    # not block a still-valid attestation; the on-chain guard decides.
+    try:
+        chain.attest_vault(record["mandate"], None)
+    except Exception:  # noqa: BLE001 - the guard remains the authority
+        pass
+    vault_spec = {
+        "mandate": record["mandate"],
+        "owner": payer,
+        "vault_token": record["vault_token"],
+        "tracker": record["tracker"],
+        "attestation": record["attestation"],
+    }
     ctx = ToolContext(
         payer=payer,
         store=store,
@@ -297,6 +390,7 @@ def pay_from_vault(
         config=config,
         payee_id=payload.payee_id,
         amount_in_usdc=payload.amount_usdc,
+        vault=vault_spec,
         now=now_epoch(),
     )
     try:

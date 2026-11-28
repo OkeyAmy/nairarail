@@ -281,6 +281,7 @@ class ToolContext:
     payee_id: str | None = None
     amount_in_usdc: int | None = None
     rate_provider: Callable[[], Mapping[str, Any]] | None = None
+    vault: Mapping[str, Any] | None = None
     now: int = 0
     model: str = ""
     paid_this_run: bool = False
@@ -772,11 +773,14 @@ def _tool_pay_vault(ctx: ToolContext, arguments: Mapping[str, Any]) -> ToolResul
     # Build explicitly in vault mode. There is no payer signature and no
     # arbitrary destination: ``payee.wallet`` is the only recipient.
     try:
+        build_kwargs: dict[str, Any] = {"mode": "vault"}
+        if ctx.vault is not None:
+            build_kwargs["vault"] = ctx.vault
         built = ctx.desk.build(
             ctx.payer,
             str(policy.get_field(payee, "wallet")),
             quote,
-            mode="vault",
+            **build_kwargs,
         )
     except TypeError as exc:
         raise ToolError(

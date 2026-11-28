@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Create your NairaRail vault</title>
+    <link rel="stylesheet" href="/app/static/vault-setup.css" />
+    <script src="https://unpkg.com/@solana/web3.js@1.98.2/lib/index.iife.min.js" defer></script>
+    <script src="/app/static/vault-setup.js" defer></script>
+  </head>
+  <body>
+    <main class="card">
+      <a class="back" href="/app/agent">← Back to the app</a>
+      <p class="micro">NairaRail · Solana devnet</p>
+      <h1>Create your vault.</h1>
+      <p class="lede">
+        The vault is a USDC account owned by the NairaRail guard program. You sign the limits once;
+        the agent can then pay from it inside those limits, without asking your wallet every time.
+      </p>
+
+      <div id="notice" class="notice" hidden></div>
+
+      <section id="setup-section">
+        <h2>1. Set the limits</h2>
+        <div class="grid">
+          <label>Saved payee
+            <select id="payee"></select>
+          </label>
+          <label>Per payout (USDC)
+            <input id="per" value="1.00" inputmode="decimal" />
+          </label>
+          <label>Per week (USDC)
+            <input id="weekly" value="5.00" inputmode="decimal" />
+          </label>
+        </div>
+        <p class="hint">
+          Only this payee can receive from the vault. The agent can never change the destination,
+          withdraw, or exceed these caps. You can edit the mandate later.
+        </p>
+        <button id="create" class="primary">Sign and create vault</button>
+        <p class="hint">The owner wallet pays the account rent (about 0.15 SOL on devnet) and the network fee.</p>
+      </section>
+
+      <section id="deposit-section" hidden>
+        <h2>2. Fund the vault</h2>
+        <p class="hint">Move USDC from your wallet into the vault. The vault can only spend it under the mandate.</p>
+        <div class="grid">
+          <label>Deposit (USDC)
+            <input id="deposit" value="1.00" inputmode="decimal" />
+          </label>
+        </div>
+        <button id="fund" class="primary">Sign and deposit</button>
+      </section>
+
+      <section id="done-section" hidden>
+        <h2>Vault ready.</h2>
+        <p class="hint">The agent can now pay from your vault. Open the Agent tab and use the Mandate vault card, or use <code>/auto 0.10 &lt;payee&gt;</code> in Telegram.</p>
+        <a class="primary link" href="/app/agent">Open the agent</a>
+      </section>
+    </main>
+  </body>
+</html>
