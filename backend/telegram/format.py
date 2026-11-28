@@ -1064,7 +1064,7 @@ def payday_card(
             lines.append(f"Quotes expire in {format_duration(remaining)}.")
     lines.append("")
     lines.append(
-        "One tap pays every line separately. A failed line does not stop the others."
+        "One tap prepares every line separately. Each payout is signed in the app."
     )
     return "\n".join(lines)
 
@@ -1104,6 +1104,60 @@ def payday_summary_text(
         if len(receipts) > len(shown):
             lines.append(f"… and {len(receipts) - len(shown)} more")
     return "\n".join(lines)
+
+
+def payday_sign_text(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    paid: int = 0,
+    failed: int = 0,
+    held: int = 0,
+    expired: int = 0,
+    failures: Sequence[str] = (),
+) -> str:
+    count = len(rows)
+    lines = ["Payday ready to sign.", "Code: AUTH"]
+    lines.append(
+        f"{count} {'payout is' if count == 1 else 'payouts are'} built and waiting "
+        "for your wallet."
+    )
+    for index, row in enumerate(rows, start=1):
+        name = str(row.get("payee_name") or "payee")
+        amount_in = int(row.get("amount_in_usdc") or 0)
+        amount_out = int(row.get("amount_out_cngn") or 0)
+        lines.append(
+            f"{index}. {name} — {format_usdc(amount_in)} → {format_ngn(amount_out)}"
+        )
+        url = str(row.get("url") or "")
+        if url:
+            lines.append(f"   {url}")
+    if paid:
+        lines.append("")
+        lines.append(f"Already settled: {paid}")
+    for label, value in (("Held", held), ("Expired quotes", expired), ("Failed", failed)):
+        if value:
+            lines.append(f"{label}: {value}")
+    for item in list(failures)[:5]:
+        lines.append(f"• {item}")
+    lines.append("")
+    lines.append(
+        "Telegram cannot sign a transaction for you. Sign each payout in the app; "
+        "I will message this chat as each one settles."
+    )
+    lines.append("")
+    lines.append("No money moved.")
+    return "\n".join(lines)
+
+
+def payday_sign_keyboard(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    buttons: list[list[dict[str, Any]]] = []
+    for row in list(rows)[:10]:
+        url = str(row.get("url") or "")
+        if not url:
+            continue
+        name = str(row.get("payee_name") or "payout")
+        buttons.append([{"text": f"Sign {name}", "url": url}])
+    return {"inline_keyboard": buttons}
 
 
 def too_many_payday_text(limit: int) -> str:

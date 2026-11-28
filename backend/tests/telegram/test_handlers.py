@@ -707,6 +707,85 @@ def test_payday_confirm_pays_every_line_and_reports_receipts():
     assert len([call for call in harness.api.calls if call[0] == "create_payout"]) == 2
 
 
+def test_payday_without_dev_mode_hands_out_one_sign_link_per_payout():
+    config = TelegramConfig(
+        bot_token="test-token",
+        api_url="http://127.0.0.1:8790",
+        public_url="https://nr.test",
+        dev_mode=False,
+        rate_capacity=100,
+        rate_refill_seconds=0.001,
+    )
+    harness = _payday_harness()
+    harness.config = config
+    harness.app.config = config
+    harness.api.payout_status = "built"
+    harness.api.unsigned_tx = "base64-partial"
+
+    harness.send("/payday")
+    token = quote_button(harness.transport.sent_markup()[-1], "Pay 2 payouts").split(":")[
+        1
+    ]
+    harness.callback(f"payday:{token}")
+
+    text = harness.transport.edited_texts()[-1]
+    assert "Payday ready to sign." in text
+    assert "https://nr.test/app/sign/py_" in text
+    assert "No money moved." in text
+    markup = harness.transport.edited_markup()[-1]
+    buttons = [row[0] for row in markup["inline_keyboard"]]
+    assert buttons[0]["text"] == "Sign Ada"
+    assert buttons[0]["url"].startswith("https://nr.test/app/sign/py_")
+    assert len(buttons) == 2
+    # The bot now watches both payouts for settlement.
+    assert len(harness.app.pending_signs) == 2
+
+
+def test_pending_sign_is_reported_back_to_telegram_when_it_settles():
+    config = TelegramConfig(
+        bot_token="test-token",
+        api_url="http://127.0.0.1:8790",
+        public_url="https://nr.test",
+        dev_mode=False,
+        rate_capacity=100,
+        rate_refill_seconds=0.001,
+    )
+    harness = _payday_harness()
+    harness.config = config
+    harness.app.config = config
+    harness.api.payout_status = "built"
+    harness.api.unsigned_tx = "base64-partial"
+
+    harness.send("/payday")
+    token = quote_button(harness.transport.sent_markup()[-1], "Pay 2 payouts").split(":")[
+        1
+    ]
+    harness.callback(f"payday:{token}")
+    assert len(harness.app.pending_signs) == 2
+
+    # Nothing to report while the payouts are still unsigned.
+    assert harness.app.poll_pending_signs() == 0
+
+    # The web app signs and submits; the next poll sends the receipt back.
+    first = harness.api.payouts[-2]
+    first["status"] = "settled"
+    first["txid"] = "tx_signed"
+    first["receipt_id"] = "rcpt_live"
+    assert harness.app.poll_pending_signs() == 1
+    text = harness.transport.sent_texts()[-1]
+    assert "Paid" in text
+    assert "https://nr.test/r/rcpt_live" in text
+    assert len(harness.app.pending_signs) == 1
+
+    # A failure is reported too, and is not repeated.
+    second = harness.api.payouts[-1]
+    second["status"] = "failed"
+    second["error_code"] = "CHAIN_ERROR"
+    assert harness.app.poll_pending_signs() == 1
+    assert "Code: CHAIN_ERROR" in harness.transport.sent_texts()[-1]
+    assert harness.app.poll_pending_signs() == 0
+
+
 def test_payday_cancel_does_not_pay():
     harness = _payday_harness()
     harness.send("/payday")

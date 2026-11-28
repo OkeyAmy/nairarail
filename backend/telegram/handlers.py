@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import threading
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -641,6 +642,19 @@ class PaydaySession:
 
 
 @dataclass
+class PendingSign:
+    """One built payout the bot is waiting to see settle on-chain."""
+
+    payout_id: str
+    user_id: int
+    chat_id: int
+    payee_name: str
+    amount_in_usdc: int
+    amount_out_cngn: int
+    created_at: float
+
+
+@dataclass
 class ConnectRef:
     """One link code the bot minted, so a callback can re-check it."""
 
@@ -759,6 +773,8 @@ class TelegramApp:
             )
         self.quotes: dict[str, QuoteRef] = {}
         self.paydays: dict[str, PaydaySession] = {}
+        self.pending_signs: dict[str, PendingSign] = {}
+        self._pending_lock = threading.Lock()
         self.connects: dict[str, ConnectRef] = {}
         self.agent_actions: dict[str, AgentActionRef] = {}
         self.conversations: dict[int, str] = {}
@@ -2075,6 +2091,110 @@ class TelegramApp:
             fmt.no_keyboard(),
         )
 
+    # ------------------------------------------------------- pending signatures
+    def watch_sign(
+        self,
+        *,
+        payout_id: str,
+        user_id: int,
+        chat_id: int,
+        payee_name: str,
+        amount_in_usdc: int,
+        amount_out_cngn: int,
+    ) -> None:
+        """Remember a built payout so the chat hears when it settles."""
+
+        if not payout_id:
+            return
+        pending = PendingSign(
+            payout_id=str(payout_id),
+            user_id=int(user_id),
+            chat_id=int(chat_id),
+            payee_name=str(payee_name or ""),
+            amount_in_usdc=int(amount_in_usdc or 0),
+            amount_out_cngn=int(amount_out_cngn or 0),
+            created_at=float(self._now()),
+        )
+        with self._pending_lock:
+            self.pending_signs[pending.payout_id] = pending
+            # Keep the map bounded; the oldest 200 entries are dropped.
+            if len(self.pending_signs) > 500:
+                oldest = sorted(
+                    self.pending_signs.values(), key=lambda item: item.created_at
+                )[:200]
+                for item in oldest:
+                    self.pending_signs.pop(item.payout_id, None)
+
+    def poll_pending_signs(self) -> int:
+        """Send one chat message per watched payout that has changed state.
+
+        The web app signs and submits; the bot never sees that request. This
+        pass is what makes the receipt show up back in Telegram.
+        """
+
+        with self._pending_lock:
+            pending_items = list(self.pending_signs.values())
+        if not pending_items:
+            return 0
+
+        by_user: dict[int, list[PendingSign]] = {}
+        for item in pending_items:
+            by_user.setdefault(item.user_id, []).append(item)
+
+        sent = 0
+        for user_id, group in by_user.items():
+            wallet = self.store.get(user_id)
+            if wallet is None:
+                with self._pending_lock:
+                    for item in group:
+                        self.pending_signs.pop(item.payout_id, None)
+                continue
+            try:
+                payouts = _as_list(
+                    self.api.list_payouts(wallet, telegram_user_id=user_id),
+                    "payouts",
+                    "items",
+                )
+            except ApiError:
+                continue
+            rows = {
+                str(row.get("id")): row
+                for row in payouts
+                if isinstance(row, Mapping)
+            }
+            for item in group:
+                row = rows.get(item.payout_id)
+                if row is None:
+                    continue
+                status = str(row.get("status") or "")
+                if status == "settled":
+                    receipt_id = str(row.get("receipt_id") or "")
+                    url = (
+                        self.config.receipt_url(receipt_id) if receipt_id else None
+                    )
+                    self._say(
+                        item.chat_id,
+                        fmt.paid_text(
+                            row, payee_name=item.payee_name, receipt_url=url
+                        ),
+                    )
+                elif status == "held":
+                    self._say(item.chat_id, fmt.held_text(row))
+                elif status == "unknown":
+                    self._say(item.chat_id, fmt.failure_text("UNKNOWN_OUTCOME"))
+                elif status == "failed":
+                    self._say(
+                        item.chat_id,
+                        fmt.failure_text(str(row.get("error_code") or "CHAIN_ERROR")),
+                    )
+                else:
+                    # built / signed / submitted: still waiting.
+                    continue
+                sent += 1
+                with self._pending_lock:
+                    self.pending_signs.pop(item.payout_id, None)
+        return sent
+
     def _callback_pay(
         self,
         callback_id: str,
@@ -2188,6 +2308,14 @@ class TelegramApp:
                 message_id,
                 fmt.signing_text(payout, url),
                 fmt.signing_keyboard(url),
+            )
+            self.watch_sign(
+                payout_id=payout_id,
+                user_id=user_id,
+                chat_id=chat_id,
+                payee_name=ref.payee_name,
+                amount_in_usdc=int(payout.get("amount_in_usdc") or 0),
+                amount_out_cngn=int(payout.get("amount_out_cngn") or 0),
             )
             return
 
@@ -2341,6 +2469,7 @@ class TelegramApp:
         expired = 0
         receipts: list[str] = []
         failures: list[str] = []
+        pending: list[dict[str, Any]] = []
 
         for ref in session.quotes:
             self.quotes.pop(ref.quote_id, None)
@@ -2380,11 +2509,45 @@ class TelegramApp:
             elif status == "unknown":
                 failed += 1
                 failures.append(f"{ref.payee_name}: UNKNOWN_OUTCOME")
+            elif status == "built" and payout.get("id"):
+                payout_id = str(payout.get("id"))
+                pending.append(
+                    {
+                        "payee_name": ref.payee_name,
+                        "amount_in_usdc": int(payout.get("amount_in_usdc") or ref.amount_in_usdc),
+                        "amount_out_cngn": int(payout.get("amount_out_cngn") or ref.amount_out_cngn),
+                        "url": self.config.sign_url(payout_id),
+                    }
+                )
+                self.watch_sign(
+                    payout_id=payout_id,
+                    user_id=user_id,
+                    chat_id=chat_id,
+                    payee_name=ref.payee_name,
+                    amount_in_usdc=int(payout.get("amount_in_usdc") or ref.amount_in_usdc),
+                    amount_out_cngn=int(payout.get("amount_out_cngn") or ref.amount_out_cngn),
+                )
             else:
                 failed += 1
                 failures.append(
                     f"{ref.payee_name}: {payout.get('error_code') or 'failed'}"
                 )
+
+        if pending:
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.payday_sign_text(
+                    pending,
+                    paid=paid,
+                    failed=failed,
+                    held=held,
+                    expired=expired,
+                    failures=failures,
+                ),
+                fmt.payday_sign_keyboard(pending),
+            )
+            return
 
         self._edit_or_send(
             chat_id,
@@ -2692,6 +2855,10 @@ def _last_amount_by_payee(
     )
     latest: dict[str, int] = {}
     for payout in ordered:
+        if str(payout.get("status") or "") != "settled":
+            # /payday repeats money that actually moved, not a failed or
+            # unsigned attempt.
+            continue
         payee_id = payout.get("payee_id")
         amount = int(payout.get("amount_in_usdc") or 0)
         if payee_id and amount > 0:

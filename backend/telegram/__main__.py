@@ -7,7 +7,11 @@ missing. Never prints the token.
 from __future__ import annotations
 
 import argparse
+import logging
+import os
 import sys
+import threading
+import time
 from typing import Mapping, Sequence
 
 from .bot import TelegramBot
@@ -15,6 +19,23 @@ from .client import BotClient
 from .config import TelegramConfig, TelegramConfigError
 from .handlers import HttpApiClient, TelegramApp
 from .store import TelegramStore
+
+log = logging.getLogger("nairarail.telegram.watch")
+
+
+def run_pending_watcher(app: TelegramApp, *, interval: float = 8.0) -> None:
+    """Background loop: tell the chat when a signed payout settles.
+
+    The web app signs and submits; the bot only handed out the link. This
+    thread closes that loop without the API needing the bot token.
+    """
+
+    while True:
+        try:
+            app.poll_pending_signs()
+        except Exception:  # noqa: BLE001 - keep the watcher alive
+            log.exception("pending payout watcher failed")
+        time.sleep(max(2.0, interval))
 
 
 def build_bot(config: TelegramConfig) -> tuple[TelegramBot, HttpApiClient, TelegramStore]:
@@ -71,6 +92,19 @@ def main(
             f"nairarail-telegram: starting @{config.bot_username} "
             f"(api={config.api_url})"
         )
+        interval = float(os.environ.get("NR_TELEGRAM_WATCH_SECONDS", "8") or 8)
+        print(
+            "nairarail-telegram: "
+            f"watching signed payouts every {max(2.0, interval):.0f}s",
+            flush=True,
+        )
+        threading.Thread(
+            target=run_pending_watcher,
+            args=(bot.app,),
+            kwargs={"interval": interval},
+            daemon=True,
+            name="pending-signs",
+        ).start()
         bot.run_forever(register=not args.no_commands)
         return 0
     except KeyboardInterrupt:
