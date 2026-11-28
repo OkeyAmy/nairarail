@@ -253,7 +253,7 @@ function ActionCard({
   return null;
 }
 
-function VaultCard({
+export function VaultCard({
   payees,
   onRefresh,
 }: {

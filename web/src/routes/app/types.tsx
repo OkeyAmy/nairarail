@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, Clock, PauseCircle, XCircle } from "lucide-react";
 import { errorBannerText } from "../../lib/format";
 
-export type AppTab = "home" | "send" | "payees" | "activity" | "rules" | "agent" | "settings";
+export type AppTab = "home" | "send" | "payees" | "activity" | "rules" | "agent" | "vault" | "settings";
 
 export function StatusPill({ status }: { status: string }) {
   const s = (status || "").toLowerCase();

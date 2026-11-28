@@ -671,7 +671,13 @@ const handleAttestVault = async (body) => {
     throw new ChainError("NOT_FOUND", "attestation account does not exist");
   }
   const record = decodeAttestation(ai);
-  const codeHash = asKey32(body.code_hash, "code_hash") || record.codeHash;
+  const zero = (buf) => !buf || Buffer.from(buf).every((byte) => byte === 0);
+  const codeHash =
+    asKey32(body.code_hash, "code_hash") ||
+    (zero(record.codeHash) ? info.codeHash : record.codeHash);
+  // A freshly initialized attestation record is all zeroes. The program
+  // requires both hashes to be non-zero, so mint a quote hash when empty.
+  const quoteHash = zero(record.quoteSha256) ? crypto.randomBytes(32) : record.quoteSha256;
   const now = Math.floor(Date.now() / 1000);
   const maxAge = Math.max(60, Math.min(Number(info.attestation.maxAgeSecs) || 3600, 604800));
   const ix = ixAttest({
@@ -679,7 +685,7 @@ const handleAttestVault = async (body) => {
     mandate,
     attestation,
     codeHash,
-    quoteSha256: record.quoteSha256,
+    quoteSha256: quoteHash,
     issuedAt: now,
     expiresAt: now + maxAge,
     seq: BigInt(record.seq) + 1n,

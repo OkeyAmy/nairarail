@@ -64,6 +64,7 @@ import { PayeesView } from "./app/PayeesView";
 import { ActivityView } from "./app/ActivityView";
 import { RulesView } from "./app/RulesView";
 import { AgentView } from "./app/AgentView";
+import { VaultView } from "./app/VaultView";
 
 const TABS: { id: AppTab; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Home", icon: Home },
@@ -72,6 +73,7 @@ const TABS: { id: AppTab; label: string; icon: LucideIcon }[] = [
   { id: "activity", label: "Activity", icon: Activity },
   { id: "rules", label: "Rules", icon: ShieldCheck },
   { id: "agent", label: "Agent", icon: Bot },
+  { id: "vault", label: "Vault", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -82,6 +84,7 @@ function tabFromLocation(pathname: string, hash: string): AppTab {
   if (raw === "activity") return "activity";
   if (raw === "rules") return "rules";
   if (raw === "agent") return "agent";
+  if (raw === "vault") return "vault";
   if (raw === "settings") return "settings";
   return "home";
 }
@@ -681,6 +684,8 @@ export function AppPage() {
                 />
               )}
 
+              {tab === "vault" && <VaultView payees={payees} onRefresh={refreshAccount} />}
+
               {tab === "agent" && (
                 <AgentView
                   payees={payees}
@@ -758,7 +763,7 @@ export function AppPage() {
             borderColor: "var(--line)",
           }}
         >
-          {TABS.slice(0, 6).map((t) => {
+          {TABS.filter((t) => t.id !== "settings").map((t) => {
             const Icon = t.icon;
             const active = t.id === tab;
             return (

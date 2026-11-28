@@ -922,19 +922,21 @@ class VaultRepo:
         attestation: str,
         agent: str,
     ) -> dict[str, Any]:
-        self._store._write(
-            """
-            INSERT INTO vaults (payer, mandate, vault_token, tracker, attestation, agent, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(payer) DO UPDATE SET
-                mandate = excluded.mandate,
-                vault_token = excluded.vault_token,
-                tracker = excluded.tracker,
-                attestation = excluded.attestation,
-                agent = excluded.agent
-            """,
-            (payer, mandate, vault_token, tracker, attestation, agent, utcnow_iso()),
-        )
+        with self._store._lock:
+            self._store._conn.execute(
+                """
+                INSERT INTO vaults (payer, mandate, vault_token, tracker, attestation, agent, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(payer) DO UPDATE SET
+                    mandate = excluded.mandate,
+                    vault_token = excluded.vault_token,
+                    tracker = excluded.tracker,
+                    attestation = excluded.attestation,
+                    agent = excluded.agent
+                """,
+                (payer, mandate, vault_token, tracker, attestation, agent, utcnow_iso()),
+            )
+            self._store._conn.commit()
         record = self.get(payer)
         assert record is not None
         return record
@@ -948,7 +950,11 @@ class VaultRepo:
         return dict(row) if row else None
 
     def delete(self, payer: str) -> bool:
-        cur = self._store._write("DELETE FROM vaults WHERE payer = ?", (payer,))
+        with self._store._lock:
+            cur = self._store._conn.execute(
+                "DELETE FROM vaults WHERE payer = ?", (payer,)
+            )
+            self._store._conn.commit()
         return cur.rowcount == 1
 
 
