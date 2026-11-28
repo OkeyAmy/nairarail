@@ -189,7 +189,7 @@ schedule per invocation.
 {"v":1,"ts":"2026-11-28T12:00:00+00:00","run_id":"…","payer":"…",
  "payee_id":"payee_…","amount_in_usdc":100000,"mode":"vault",
  "tool":"pay_vault","action":"paid","ok":true,"reason":"OK",
- "txid":"…","model":"gemini-2.5-flash","quote":{"rate_micro":1400000000,…}}
+ "txid":"…","model":"gemini-3.8-flash","quote":{"rate_micro":1400000000,…}}
 ```
 
 It is append-only, fsynced, and the journal directory gets its own `.gitignore`
