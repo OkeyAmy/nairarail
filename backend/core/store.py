@@ -16,6 +16,7 @@ from typing import Any, Iterable, Sequence
 
 from .models import (
     SPEND_STATUSES,
+    UNSIGNED_BUILD_TTL_SECONDS,
     Payee,
     Payout,
     PayoutStatus,
@@ -26,7 +27,7 @@ from .models import (
     assert_transition,
     new_id,
 )
-from .timeutil import utcnow_iso
+from .timeutil import iso_seconds_ago, utcnow_iso
 
 SCHEMA_VERSION = 1
 
@@ -551,12 +552,35 @@ class PayoutRepo(_Repo):
         assert updated is not None
         return updated
 
-    def weekly_spend(self, payer: str, *, since_iso: str) -> int:
-        placeholders = ", ".join("?" for _ in SPEND_STATUSES)
+    def weekly_spend(
+        self, payer: str, *, since_iso: str, built_since_iso: str | None = None
+    ) -> int:
+        """USDC reserved against the weekly cap.
+
+        Signed, submitted, settled and unknown payouts reserve the cap for the
+        whole window. A ``built`` payout has not moved money and cannot without
+        the payer's signature, so it reserves only while it is still fresh;
+        abandoned builds release their reservation after the TTL.
+        """
+
+        if built_since_iso is None:
+            built_since_iso = iso_seconds_ago(UNSIGNED_BUILD_TTL_SECONDS)
+        committed = tuple(
+            status for status in SPEND_STATUSES if status != PayoutStatus.BUILT.value
+        )
+        placeholders = ", ".join("?" for _ in committed)
         row = self._one(
             f"SELECT COALESCE(SUM(amount_in_usdc), 0) AS total FROM payouts "
-            f"WHERE payer = ? AND created_at >= ? AND status IN ({placeholders})",
-            (payer, since_iso, *SPEND_STATUSES),
+            f"WHERE payer = ? AND created_at >= ? AND "
+            f"(status IN ({placeholders}) OR "
+            f"(status = ? AND created_at >= ?))",
+            (
+                payer,
+                since_iso,
+                *committed,
+                PayoutStatus.BUILT.value,
+                built_since_iso,
+            ),
         )
         return int(row["total"]) if row else 0
 

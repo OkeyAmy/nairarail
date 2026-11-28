@@ -122,6 +122,10 @@ SPEND_STATUSES = (
     PayoutStatus.UNKNOWN.value,
 )
 
+# A built payout that nobody signed is not money spent. It reserves the cap only
+# briefly (long enough to sign and submit), then the reservation is released.
+UNSIGNED_BUILD_TTL_SECONDS = 15 * 60
+
 
 def can_transition(current: PayoutStatus | str, nxt: PayoutStatus | str) -> bool:
     current_status = PayoutStatus(current)
@@ -307,6 +311,7 @@ __all__ = [
     "Rule",
     "SPEND_STATUSES",
     "TERMINAL_PAYOUT_STATUSES",
+    "UNSIGNED_BUILD_TTL_SECONDS",
     "DeskState",
     "assert_transition",
     "can_transition",

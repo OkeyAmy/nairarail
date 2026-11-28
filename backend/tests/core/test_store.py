@@ -179,6 +179,33 @@ def test_weekly_spend_counts_money_moved_only(store: Store):
     assert store.payouts.weekly_spend("other", since_iso=since) == 0
 
 
+def test_weekly_spend_releases_an_unsigned_build_after_the_ttl(store: Store):
+    payee = store.payees.create(payer="p", name="Ada", wallet="w")
+    quote = _quote(store, "p", payee.id, amount=1_000_000)
+    built = store.payouts.create(
+        Payout(
+            id=new_id("po"),
+            quote_id=quote.id,
+            payer="p",
+            payee_id=payee.id,
+            amount_in_usdc=1_000_000,
+            amount_out_cngn=quote.amount_out_cngn,
+            status=PayoutStatus.BUILT,
+        )
+    )
+    since = "2000-01-01T00:00:00+00:00"
+    assert store.payouts.weekly_spend("p", since_iso=since) == 1_000_000
+
+    # An abandoned unsigned build stops reserving the cap once it is stale.
+    with store._lock:
+        store._conn.execute(
+            "UPDATE payouts SET created_at = ? WHERE id = ?",
+            ("2000-01-02T00:00:00+00:00", built.id),
+        )
+        store._conn.commit()
+    assert store.payouts.weekly_spend("p", since_iso=since) == 0
+
+
 def test_payout_listing_and_aggregates(store: Store):
     payee = store.payees.create(payer="p", name="Ada", wallet="w")
     quote = _quote(store, "p", payee.id)
