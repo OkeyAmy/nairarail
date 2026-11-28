@@ -8,6 +8,7 @@ key names.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Mapping, Sequence
 
@@ -49,6 +50,8 @@ from ..core.models import (
 from ..core.ports import ChainPort, DeskPort
 from ..core.store import Store
 from ..core.timeutil import iso_seconds_ago, now_epoch, parse_epoch, utcnow_iso
+
+logger = logging.getLogger("nairarail.api.services")
 
 WEEK_SECONDS = 7 * 86_400
 
@@ -772,6 +775,13 @@ def submit_payout(
     try:
         result = _mapping(desk.submit(signed_tx))
     except NairaError as exc:
+        logger.warning(
+            "payout submit failed payout=%s code=%s message=%s detail=%s",
+            payout.id,
+            exc.code,
+            exc.message,
+            exc.detail,
+        )
         _mark_submit_error(store, payout, exc)
         raise
 

@@ -571,9 +571,22 @@ const handleBuildPayerFill = async (body) => {
     simulation = await simulate(built.txBase64);
   }
 
+  // Add the desk signature before the payer ever sees the transaction. Some
+  // wallets (Phantom included) refuse to sign a transaction that still has an
+  // empty signature slot for a co-signer, which made Telegram payouts look
+  // broken. A desk-signed partial fill is still unusable without the payer's
+  // signature, so this changes no authority: only the payer can authorise the
+  // USDC leg. Submit re-signs the desk slot, which is idempotent.
+  const deskSigned = Transaction.from(Buffer.from(built.txBase64, "base64"));
+  deskSigned.partialSign(DESK);
+  const txBase64 = deskSigned
+    .serialize({ requireAllSignatures: false, verifySignatures: false })
+    .toString("base64");
+
   return {
     ok: true,
-    tx_base64: built.txBase64,
+    tx_base64: txBase64,
+    desk_signed: true,
     memo: built.memoText,
     memo_json: built.memo,
     memo_hash: built.memoHash,
@@ -874,7 +887,7 @@ const handleSubmitFill = async (body) => {
   };
 
   try {
-    txid = await connection.sendRawTransaction(wire, {
+    txid = await sendRawWithRetry(connection, wire, {
       skipPreflight: false,
       preflightCommitment: "confirmed",
       maxRetries: 3,
@@ -1039,7 +1052,7 @@ const submitVaultFill = async (tx, body) => {
   };
 
   try {
-    txid = await connection.sendRawTransaction(wire, {
+    txid = await sendRawWithRetry(connection, wire, {
       skipPreflight: false,
       preflightCommitment: "confirmed",
       maxRetries: 3,
@@ -1215,6 +1228,30 @@ const STATUS_BY_CODE = {
 // (symbol keys are ignored by JSON.stringify).
 const HTTP_STATUS = Symbol("httpStatus");
 
+// Public devnet RPC sits behind Cloudflare and occasionally answers 502/503 or
+// drops a connection before the transaction reaches the cluster. Resending the
+// *same* signed transaction is safe: the cluster dedupes by signature.
+const TRANSIENT_SEND =
+  /50[234]|429|bad gateway|service unavailable|gateway timeout|fetch failed|socket|ECONNRESET|ETIMEDOUT|timed out/i;
+
+async function sendRawWithRetry(connection, wire, options) {
+  let last;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await connection.sendRawTransaction(wire, options);
+    } catch (err) {
+      last = err;
+      const text = String(err?.message || err);
+      if (attempt === 3 || !TRANSIENT_SEND.test(text)) throw err;
+      console.error(
+        `[chaind] send attempt ${attempt} hit a transient RPC error: ${text.slice(0, 160)}`,
+      );
+      await sleep(300 * attempt * attempt);
+    }
+  }
+  throw last;
+}
+
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   let url;
@@ -1237,7 +1274,12 @@ const server = http.createServer(async (req, res) => {
     send(res, result && result[HTTP_STATUS] ? result[HTTP_STATUS] : 200, result);
   } catch (err) {
     if (err instanceof ChainError) {
-      send(res, err.status ?? STATUS_BY_CODE[err.code] ?? 400, err.toJSON());
+      const status = err.status ?? STATUS_BY_CODE[err.code] ?? 400;
+      console.error(
+        `[chaind] ${key} ${status} ${err.code}: ${err.message}`,
+        err.detail === undefined ? "" : JSON.stringify(err.detail),
+      );
+      send(res, status, err.toJSON());
     } else {
       console.error(`[chaind] ${key} failed:`, err);
       send(res, 500, {

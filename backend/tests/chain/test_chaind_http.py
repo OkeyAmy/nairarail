@@ -209,7 +209,7 @@ class ChaindHttpTests(unittest.TestCase):
         self.assertGreater(int(body["sol"]), 0)
         self.assertEqual(body["decimals"], 6)
 
-    def test_build_fill_produces_an_unsigned_two_signer_tx(self):
+    def test_build_fill_returns_a_desk_signed_partial_tx(self):
         if not self.live:
             self.skipTest("devnet RPC unreachable")
         response = harness.post(
@@ -242,7 +242,12 @@ class ChaindHttpTests(unittest.TestCase):
         self.assertTrue(body["simulation"]["ok"])
         raw = base64.b64decode(body["tx_base64"])
         self.assertEqual(raw[0], 2)
-        self.assertEqual(raw[1:129], b"\x00" * 128)
+        # The desk co-signs at build time so wallets that refuse a transaction
+        # with an empty co-signer slot can still sign it. The payer slot stays
+        # empty: only At62 can authorise the USDC leg.
+        self.assertTrue(body["desk_signed"])
+        self.assertEqual(raw[1:65], b"\x00" * 64)
+        self.assertNotEqual(raw[65:129], b"\x00" * 64)
 
     def test_verify_receipt_against_a_real_confirmed_fill(self):
         if not self.live:
