@@ -28,6 +28,8 @@ BOT_COMMANDS: tuple[dict[str, str], ...] = (
     {"command": "agent", "description": "Ask in your own words (quote, rules)"},
     {"command": "pay", "description": "Quote a payout: /pay 5.00 Ada"},
     {"command": "payday", "description": "Quote everyone you paid last time"},
+    {"command": "vault", "description": "Mandate vault status"},
+    {"command": "auto", "description": "Pay from the vault: /auto 0.10 Ada"},
     {"command": "cancel", "description": "Cancel the quote in this chat"},
     {"command": "status", "description": "Last payout status"},
     {"command": "receipt", "description": "Last receipt link"},

@@ -1,15 +1,18 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Bot, Check, Loader2, Pause, Play, Send, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
   createRule,
+  getVault,
   pauseRule,
+  payFromVault,
   resumeRule,
   sendChat,
   type ChatAction,
   type ChatTurn,
   type Payee,
+  type VaultStatus,
 } from "../../lib/api";
-import { dateToEpoch, formatRateNaira, parseOptionalUsdc, parseRateMicro, parseUsdc } from "../../lib/format";
+import { dateToEpoch, formatNaira, formatRateNaira, parseOptionalUsdc, parseRateMicro, parseUsdc, shortAddr } from "../../lib/format";
 import { notify } from "../../lib/notify";
 
 type Props = {
@@ -250,6 +253,142 @@ function ActionCard({
   return null;
 }
 
+function VaultCard({
+  payees,
+  onRefresh,
+}: {
+  payees: Payee[];
+  onRefresh: () => Promise<void>;
+}) {
+  const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [payeeId, setPayeeId] = useState(payees[0]?.id || "");
+  const [amount, setAmount] = useState("0.10");
+  const [stage, setStage] = useState<"idle" | "review" | "paying">("idle");
+  const [error, setError] = useState("");
+  const [paid, setPaid] = useState<{ txid?: string; receipt?: string; out?: number } | null>(null);
+
+  useEffect(() => {
+    getVault()
+      .then((next) => setStatus(next))
+      .catch(() => setStatus(null));
+  }, []);
+
+  useEffect(() => {
+    if (!payeeId && payees[0]?.id) setPayeeId(payees[0].id);
+  }, [payees, payeeId]);
+
+  if (!status?.configured) return null;
+  const payee = payees.find((p) => p.id === payeeId);
+
+  async function pay() {
+    setError("");
+    setStage("paying");
+    try {
+      const base = parseUsdc(amount);
+      const result = await payFromVault(payeeId, base);
+      if (!result.ok) throw new Error(result.message || result.code || "Vault payout failed.");
+      await onRefresh();
+      setPaid({
+        txid: result.txid || undefined,
+        receipt: result.data?.receipt_id,
+        out: result.data?.amount_out_cngn,
+      });
+      setStage("idle");
+      notify.success("Vault paid", "The agent paid from the mandate vault.");
+    } catch (e) {
+      setError((e as { message?: string }).message || "Vault payout failed. No money moved.");
+      setStage("idle");
+    }
+  }
+
+  return (
+    <div className="surface rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+            Mandate vault · demo
+          </p>
+          <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+            The agent pays from this vault inside your signed caps. No wallet signature for this path.
+          </p>
+        </div>
+        <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+          {status.cluster || "devnet"} · {shortAddr(status.owner || "", 4)}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]">
+        <select
+          value={payeeId}
+          onChange={(e) => { setPayeeId(e.target.value); setStage("idle"); setPaid(null); }}
+          className="rounded-xl border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--line)", background: "var(--bg-raised)" }}
+        >
+          {payees.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <input
+          value={amount}
+          onChange={(e) => { setAmount(e.target.value); setStage("idle"); setPaid(null); }}
+          inputMode="decimal"
+          aria-label="Vault payout amount in USDC"
+          className="rounded-xl border px-3 py-2 text-sm tabular-nums"
+          style={{ borderColor: "var(--line)", background: "var(--bg-raised)" }}
+        />
+        <button
+          type="button"
+          disabled={!payeeId || stage === "paying"}
+          onClick={() => setStage("review")}
+          className="pressable rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
+          style={{ background: "var(--brand)", color: "var(--brand-ink)" }}
+        >
+          Review
+        </button>
+      </div>
+
+      {stage === "review" && (
+        <div className="mt-3 rounded-xl border p-3 text-sm" style={{ borderColor: "var(--line)" }}>
+          <p>
+            Pay <b>{amount} USDC</b> to <b>{payee?.name || "payee"}</b> from the vault.
+            The agent checks your caps and submits; the wallet is not asked.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => void pay()}
+              className="pressable rounded-lg px-3 py-1.5 text-xs font-semibold"
+              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              Confirm vault payout
+            </button>
+            <button type="button" onClick={() => setStage("idle")} className="rounded-lg px-3 py-1.5 text-xs font-semibold">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stage === "paying" && (
+        <p className="mt-3 inline-flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Paying from the vault…
+        </p>
+      )}
+
+      {error && <p className="mt-3 text-xs" style={{ color: "var(--danger)" }}>{error}</p>}
+
+      {paid && (
+        <p className="mt-3 text-xs" style={{ color: "var(--accent)" }}>
+          Paid {paid.out ? formatNaira(paid.out) : ""} from the vault.
+          {paid.receipt && (
+            <a className="ml-2 underline" href={`/r/${encodeURIComponent(paid.receipt)}`}>Receipt</a>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AgentView({ payees, onHandOffQuote, onRefresh }: Props) {
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
@@ -307,6 +446,8 @@ export function AgentView({ payees, onHandOffQuote, onRefresh }: Props) {
           Same conversational agent as Telegram. It proposes confirmation cards and never moves money on its own.
         </p>
       </div>
+
+      <VaultCard payees={payees} onRefresh={onRefresh} />
 
       {/* Starter chips */}
       <div className="flex flex-wrap gap-2">

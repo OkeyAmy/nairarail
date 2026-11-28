@@ -137,6 +137,13 @@ class PayoutTxResponse(ApiModel):
     unsigned_tx: str | None = None
 
 
+class VaultPayRequest(ApiModel):
+    """One policy-checked payout from the configured mandate vault."""
+
+    payee_id: NonEmpty
+    amount_usdc: PositiveAmount
+
+
 class BatchCreate(ApiModel):
     quote_ids: Annotated[list[str], Field(min_length=1, max_length=100)]
 

@@ -489,3 +489,16 @@ def test_model_cannot_claim_it_moved_money(store, chat_store, config, desk):
     assert result.action is None
     assert "nothing has moved" in result.reply.lower()
     assert "i've sent" not in result.reply.lower()
+
+
+@pytest.mark.parametrize(
+    "text", ["hello", "hi", "What can you do", "who are you", "how does this work"]
+)
+def test_greetings_and_capability_questions_never_call_the_model(service, text):
+    result = service.handle(PAYER, text)
+
+    assert result.ok is True
+    assert result.action is None
+    assert result.model is None
+    assert "I can answer rate" in result.reply
+    assert service._llm.calls == []  # type: ignore[attr-defined]

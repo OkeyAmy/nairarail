@@ -130,6 +130,55 @@ class ApiClient(Protocol):
     ) -> Mapping[str, Any]:
         ...
 
+    def vault_status(
+        self, *, telegram_user_id: int | None = None
+    ) -> Mapping[str, Any]:
+        ...
+
+    def vault_pay(
+        self,
+        payer: str,
+        payee_id: str,
+        amount_in_usdc: int,
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        ...
+
+    def vault_status(
+        self, *, telegram_user_id: int | None = None
+    ) -> Mapping[str, Any]:
+        return dict(
+            self._request(
+                "GET",
+                "/v1/vault",
+                telegram_user_id=telegram_user_id,
+            )
+            or {}
+        )
+
+    def vault_pay(
+        self,
+        payer: str,
+        payee_id: str,
+        amount_in_usdc: int,
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        return dict(
+            self._request(
+                "POST",
+                "/v1/vault/pay",
+                payer=payer,
+                telegram_user_id=telegram_user_id,
+                body={
+                    "payee_id": payee_id,
+                    "amount_usdc": int(amount_in_usdc),
+                },
+            )
+            or {}
+        )
+
     def create_rule(
         self,
         payer: str,
@@ -642,6 +691,21 @@ class PaydaySession:
 
 
 @dataclass
+class AutoPayRef:
+    """One explicit vault payout awaiting the user's confirm tap."""
+
+    token: str
+    user_id: int
+    chat_id: int
+    message_id: int
+    payee_id: str
+    payee_name: str
+    payee_wallet: str
+    amount_in_usdc: int
+    expires_at: int
+
+
+@dataclass
 class PendingSign:
     """One built payout the bot is waiting to see settle on-chain."""
 
@@ -774,6 +838,7 @@ class TelegramApp:
         self.quotes: dict[str, QuoteRef] = {}
         self.paydays: dict[str, PaydaySession] = {}
         self.pending_signs: dict[str, PendingSign] = {}
+        self.autopays: dict[str, AutoPayRef] = {}
         self._pending_lock = threading.Lock()
         self.connects: dict[str, ConnectRef] = {}
         self.agent_actions: dict[str, AgentActionRef] = {}
@@ -789,6 +854,8 @@ class TelegramApp:
             "/rate": self._cmd_rate,
             "/pay": self._cmd_pay,
             "/payday": self._cmd_payday,
+            "/vault": self._cmd_vault,
+            "/auto": self._cmd_auto,
             "/cancel": self._cmd_cancel,
             "/approve": self._cmd_approve,
             "/status": self._cmd_status,
@@ -890,6 +957,16 @@ class TelegramApp:
             return True
         if action == "payday_cancel":
             self._callback_payday_cancel(
+                callback_id, chat_id, user_id, message_id, argument
+            )
+            return True
+        if action == "autopay":
+            self._callback_autopay(
+                callback_id, chat_id, user_id, message_id, argument
+            )
+            return True
+        if action == "autopay_cancel":
+            self._callback_autopay_cancel(
                 callback_id, chat_id, user_id, message_id, argument
             )
             return True
@@ -1542,6 +1619,73 @@ class TelegramApp:
             chat_id=chat_id,
             message_id=message_id,
             quotes=refs,
+            expires_at=expires_at,
+        )
+
+    # ------------------------------------------------------------------- vault
+    def _cmd_vault(self, chat_id: int, user_id: int, args: str) -> None:
+        wallet = self._linked(chat_id, user_id)
+        if wallet is None:
+            return
+        try:
+            status = self.api.vault_status(telegram_user_id=user_id)
+        except ApiError as exc:
+            self._say(chat_id, fmt.api_unavailable_text("Vault", exc.code))
+            return
+        self._say(chat_id, fmt.vault_status_text(status))
+
+    def _cmd_auto(self, chat_id: int, user_id: int, args: str) -> None:
+        wallet = self._linked(chat_id, user_id)
+        if wallet is None:
+            return
+        if self.store.paused(user_id):
+            self._say(chat_id, fmt.paused_text())
+            return
+
+        parts = args.split(maxsplit=1)
+        if not parts:
+            self._say(chat_id, fmt.autopay_usage_text())
+            return
+        amount = parse_usdc_amount(parts[0])
+        if amount is None:
+            self._say(chat_id, fmt.invalid_amount_text(parts[0]))
+            return
+        target = parts[1].strip() if len(parts) > 1 else ""
+
+        try:
+            payees = self._payees(wallet, user_id)
+        except ApiError as exc:
+            self._say(chat_id, fmt.api_unavailable_text("Vault", exc.code))
+            return
+        try:
+            payee = self._resolve_payee(wallet, payees, target, user_id)
+        except _PayeeResolutionError as exc:
+            self._say(chat_id, exc.text)
+            return
+
+        token = secrets.token_hex(8)
+        expires_at = self._now() + 300
+        sent = self._say(
+            chat_id,
+            fmt.autopay_card(
+                str(payee.get("name") or "payee"),
+                amount,
+                token=token,
+                expires_at=expires_at,
+                now=self._now(),
+            ),
+            fmt.autopay_keyboard(token),
+        )
+        message_id = int((sent or {}).get("message_id") or 0)
+        self.autopays[token] = AutoPayRef(
+            token=token,
+            user_id=user_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            payee_id=str(payee.get("id") or ""),
+            payee_name=str(payee.get("name") or "payee"),
+            payee_wallet=str(payee.get("wallet") or ""),
+            amount_in_usdc=amount,
             expires_at=expires_at,
         )
 
@@ -2561,6 +2705,88 @@ class TelegramApp:
                 failures=failures,
             ),
             fmt.no_keyboard(),
+        )
+
+    def _callback_autopay(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        token: str,
+    ) -> None:
+        ref = self.autopays.get(token)
+        if ref is None or ref.user_id != user_id:
+            self._answer(
+                callback_id,
+                "This vault payout is no longer available. Run /auto again.",
+                alert=True,
+            )
+            return
+        self.autopays.pop(token, None)
+        if self._now() >= ref.expires_at:
+            self._edit_or_send(
+                chat_id, message_id, fmt.expired_text(), fmt.no_keyboard()
+            )
+            return
+        wallet = self.store.get(user_id)
+        if wallet is None:
+            self._edit_or_send(
+                chat_id, message_id, fmt.unlinked_text(), fmt.connect_required_keyboard()
+            )
+            return
+
+        self._answer(callback_id, "Paying from the vault…")
+        try:
+            result = self.api.vault_pay(
+                wallet,
+                ref.payee_id,
+                ref.amount_in_usdc,
+                telegram_user_id=user_id,
+            )
+        except ApiError as exc:
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.failure_text(exc.code, exc.message),
+                fmt.no_keyboard(),
+            )
+            return
+
+        data = _as_mapping(result.get("data"))
+        txid = str(result.get("txid") or data.get("txid") or "")
+        receipt_id = str(data.get("receipt_id") or "")
+        payout = {
+            "amount_in_usdc": int(data.get("amount_usdc") or ref.amount_in_usdc),
+            "amount_out_cngn": int(data.get("amount_out_cngn") or 0),
+            "txid": txid,
+            "receipt_id": receipt_id,
+            "status": "settled" if txid else "unknown",
+        }
+        url = self.config.receipt_url(receipt_id) if receipt_id else None
+        self._edit_or_send(
+            chat_id,
+            message_id,
+            fmt.vault_paid_text(
+                payout, payee_name=ref.payee_name, receipt_url=url
+            ),
+            fmt.no_keyboard(),
+        )
+
+    def _callback_autopay_cancel(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        token: str,
+    ) -> None:
+        ref = self.autopays.get(token)
+        if ref is not None and ref.user_id == user_id:
+            self.autopays.pop(token, None)
+        self._answer(callback_id, "Cancelled")
+        self._edit_or_send(
+            chat_id, message_id, fmt.cancelled_text(), fmt.no_keyboard()
         )
 
     def _callback_payday_cancel(

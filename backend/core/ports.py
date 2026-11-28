@@ -289,23 +289,42 @@ class LazyDeskPort:
             (amount_in_usdc,),
         )
 
-    def build(self, payer: str, recipient: str, quote: Quote) -> Mapping[str, Any]:
+    def build(
+        self,
+        payer: str,
+        recipient: str,
+        quote: Quote,
+        *,
+        mode: str | None = None,
+    ) -> Mapping[str, Any]:
         payload = _quote_payload(quote)
+        values: dict[str, Any] = {
+            "payer": payer,
+            "recipient": recipient,
+            "quote": payload,
+            "desk": self.config.desk_wallet,
+        }
+        if mode is not None:
+            values["mode"] = mode
         return self._call(
             ("build", "build_fill", "build_payout"),
-            {
-                "payer": payer,
-                "recipient": recipient,
-                "quote": payload,
-                "desk": self.config.desk_wallet,
-            },
+            values,
             (payer, recipient, payload),
         )
 
-    def submit(self, signed_tx: str) -> Mapping[str, Any]:
+    def submit(
+        self, signed_tx: str, *, mode: str | None = None
+    ) -> Mapping[str, Any]:
+        values: dict[str, Any] = {
+            "signed_tx": signed_tx,
+            "tx_base64": signed_tx,
+            "tx": signed_tx,
+        }
+        if mode is not None:
+            values["mode"] = mode
         return self._call(
             ("submit", "submit_fill", "submit_payout"),
-            {"signed_tx": signed_tx, "tx_base64": signed_tx, "tx": signed_tx},
+            values,
             (signed_tx,),
         )
 

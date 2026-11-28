@@ -372,7 +372,9 @@ def help_text() -> str:
         "/status — last payout\n"
         "/receipt — link to the last receipt\n"
         "/receipts — last five receipts\n"
-        "/approve <payout_id> — release a held payout when the API allows it\n\n"
+        "/approve <payout_id> — release a held payout when the API allows it\n"
+        "/vault — status of the mandate vault\n"
+        "/auto <amount> <payee> — one policy-checked payout from the vault\n\n"
         "Assistant\n"
         "/agent [message] — ask in your own words; or just send text\n"
         "The assistant can quote, propose rules, pause or resume. It confirms "
@@ -1158,6 +1160,96 @@ def payday_sign_keyboard(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         name = str(row.get("payee_name") or "payout")
         buttons.append([{"text": f"Sign {name}", "url": url}])
     return {"inline_keyboard": buttons}
+
+
+def vault_status_text(status: Mapping[str, Any]) -> str:
+    configured = bool(status.get("configured"))
+    lines = ["Mandate vault.", f"Configured: {'yes' if configured else 'no'}"]
+    for label, key in (
+        ("Mandate", "mandate"),
+        ("Owner", "owner"),
+        ("Vault token", "vault_token"),
+    ):
+        value = str(status.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}: {value}")
+    if configured:
+        lines.append("")
+        lines.append(
+            "The agent can pay from this vault inside your signed caps. "
+            "Use /auto 0.10 Ada to run one vault payout."
+        )
+    else:
+        lines.append("")
+        lines.append(
+            "Vault mode is not configured on this deployment. Use /pay with "
+            "your wallet instead."
+        )
+    return "\n".join(lines)
+
+
+def autopay_usage_text() -> str:
+    return (
+        "Vault payout usage: /auto <amount USDC> <payee>\n"
+        "Example: /auto 0.10 Ada\n\n"
+        "The agent pays from your mandate vault, inside the caps you signed. "
+        "No wallet signature is needed for this path."
+    )
+
+
+def autopay_card(
+    payee_name: str,
+    amount_in_usdc: int,
+    *,
+    token: str,
+    expires_at: int | None = None,
+    now: int | None = None,
+) -> str:
+    lines = [
+        "Vault payout",
+        f"{format_usdc(amount_in_usdc)} to {payee_name}",
+        "",
+        "The agent will check your signed caps and pay from the mandate vault.",
+    ]
+    if expires_at is not None:
+        remaining = expires_at - int(now if now is not None else _now())
+        if remaining <= 0:
+            lines.append("This request expired. Run /auto again.")
+        else:
+            lines.append(f"Expires in {format_duration(remaining)}.")
+    lines.append("")
+    lines.append("No wallet signature is needed for this path.")
+    return "\n".join(lines)
+
+
+def autopay_keyboard(token: str) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Run vault payout", "callback_data": f"autopay:{token}"},
+                {"text": "Cancel", "callback_data": f"autopay_cancel:{token}"},
+            ]
+        ]
+    }
+
+
+def vault_paid_text(
+    payout: Mapping[str, Any], *, payee_name: str, receipt_url: str | None = None
+) -> str:
+    lines = ["Vault paid ✅"]
+    amount_in = int(payout.get("amount_in_usdc") or 0)
+    amount_out = int(payout.get("amount_out_cngn") or 0)
+    if amount_in or amount_out:
+        lines.append(f"{format_usdc(amount_in)} → {format_ngn(amount_out)}")
+    if payee_name:
+        lines.append(payee_name)
+    txid = str(payout.get("txid") or "").strip()
+    if txid:
+        lines.append(f"Tx: {txid}")
+    if receipt_url:
+        lines.append("")
+        lines.append(f"Receipt: {receipt_url}")
+    return "\n".join(lines)
 
 
 def too_many_payday_text(limit: int) -> str:

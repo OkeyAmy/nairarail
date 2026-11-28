@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from ..config import Config
 from ..core.auth import validate_wallet
-from ..core.errors import NOT_FOUND, VALIDATION, NairaError
+from ..core.errors import NOT_FOUND, VALIDATION, NairaError, is_error_code
 from ..core.ports import ChainPort, DeskPort
 from ..core.store import Store
+from ..core.timeutil import now_epoch
 from . import services
 from .deps import (
     get_chain,
@@ -33,6 +34,7 @@ from .schemas import (
     PayoutTxResponse,
     QuoteCreate,
     QuoteOut,
+    VaultPayRequest,
     ReceiptOut,
 )
 
@@ -248,3 +250,71 @@ def get_receipt(
 
 
 __all__ = ["router"]
+
+# --------------------------------------------------------------------- vault
+@router.get("/v1/vault")
+def get_vault(
+    chain: Annotated[ChainPort, Depends(get_chain)],
+) -> dict[str, object]:
+    """The configured mandate vault, as the chain adapter sees it."""
+
+    health = chain.health()
+    return {
+        "ok": True,
+        "configured": bool(health.get("vault_configured")),
+        "cluster": health.get("cluster"),
+        "mandate": health.get("mandate"),
+        "owner": health.get("owner"),
+        "vault_token": health.get("vault_token"),
+        "tracker": health.get("tracker"),
+        "attestation": health.get("attestation"),
+        "agent_mode": "vault",
+    }
+
+
+@router.post("/v1/vault/pay")
+def pay_from_vault(
+    payload: VaultPayRequest,
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+    config: Annotated[Config, Depends(get_config)],
+    desk: Annotated[DeskPort, Depends(get_desk)],
+) -> dict[str, object]:
+    """Run one vault payout through the same policy engine as the agent.
+
+    This is the explicit user-confirmed path. The LLM is not involved: the
+    payee and amount are pinned here, the policy is checked, and the chain
+    adapter builds/submits in vault mode. The on-chain guard remains the final
+    authority.
+    """
+
+    from ..agent.tools import ToolContext, ToolError, execute_decision
+
+    ctx = ToolContext(
+        payer=payer,
+        store=store,
+        desk=desk,
+        config=config,
+        payee_id=payload.payee_id,
+        amount_in_usdc=payload.amount_usdc,
+        now=now_epoch(),
+    )
+    try:
+        result = execute_decision(ctx, "pay_vault", {"reason": "confirmed in Telegram"})
+    except ToolError as exc:
+        raise NairaError(
+            exc.code if is_error_code(exc.code) else VALIDATION,
+            exc.message,
+            status=409,
+            detail={"tool_code": exc.code, **(exc.detail or {})},
+        ) from exc
+
+    return {
+        "ok": result.ok,
+        "action": result.action,
+        "code": result.code,
+        "message": result.message,
+        "txid": result.txid,
+        "quote": dict(result.quote) if result.quote is not None else None,
+        "data": result.data,
+    }

@@ -409,6 +409,43 @@ class FakeApi:
             payload["conversation_id"] = conversation_id or "conv_1"
         return payload
 
+    def vault_status(
+        self, *, telegram_user_id: int | None = None
+    ) -> Mapping[str, Any]:
+        self.calls.append(("vault_status",))
+        self.auth_calls.append(("vault_status", telegram_user_id, None))
+        return {
+            "ok": True,
+            "configured": True,
+            "mandate": "7XwNTpt5CFC7Z7S9US2Uts3C9yzH5XWPE6etYznZnn8",
+            "owner": WALLET_A,
+            "vault_token": "8Ps36wCPTT1jB5Qf5QNnNkEXEnpvNzinD6jzUdwKAU4G",
+        }
+
+    def vault_pay(
+        self,
+        payer: str,
+        payee_id: str,
+        amount_in_usdc: int,
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        self.calls.append(("vault_pay", payer, payee_id, int(amount_in_usdc)))
+        self.auth_calls.append(("vault_pay", telegram_user_id, payer))
+        self._raise("vault_pay")
+        return {
+            "ok": True,
+            "action": "paid",
+            "code": "OK",
+            "txid": "vault_tx_1",
+            "data": {
+                "amount_usdc": int(amount_in_usdc),
+                "amount_out_cngn": self.out_for(amount_in_usdc),
+                "receipt_id": "rcpt_vault_1",
+                "payee_id": payee_id,
+            },
+        }
+
     def create_rule(
         self,
         payer: str,

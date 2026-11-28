@@ -861,3 +861,50 @@ def test_deprecated_helper_shape_still_works():
     harness.app.handle_update(message_update(77, "/help", user_id=USER))
     assert "NairaRail commands" in harness.transport.sent_texts()[-1]
     assert callback_update(78, "cancel:q_1")["callback_query"]["data"] == "cancel:q_1"
+
+
+def test_vault_shows_the_configured_mandate():
+    harness = linked_harness()
+
+    harness.send("/vault")
+
+    text = harness.transport.sent_texts()[-1]
+    assert "Mandate vault." in text
+    assert "Configured: yes" in text
+    assert "7XwNTpt5CFC7Z7S9US2Uts3C9yzH5XWPE6etYznZnn8" in text
+    assert "Use /auto" in text
+
+
+def test_auto_confirms_then_pays_from_the_vault():
+    harness = linked_harness()
+    harness.api.add_payee("Ada", WALLET_B)
+
+    harness.send("/auto 0.10 Ada")
+
+    card = harness.transport.sent_texts()[-1]
+    assert "Vault payout" in card
+    assert "0.10 USDC to Ada" in card
+    token = quote_button(
+        harness.transport.sent_markup()[-1], "Run vault payout"
+    ).split(":")[1]
+
+    harness.callback(f"autopay:{token}")
+
+    assert ("vault_pay", WALLET_A, "payee_1", 100_000) in harness.api.calls
+    paid = harness.transport.edited_texts()[-1]
+    assert "Vault paid ✅" in paid
+    assert "vault_tx_1" in paid
+    assert "https://nr.test/r/rcpt_vault_1" in paid
+
+
+def test_auto_cancel_does_not_pay():
+    harness = linked_harness()
+    harness.api.add_payee("Ada", WALLET_B)
+    harness.send("/auto 0.10 Ada")
+    token = quote_button(
+        harness.transport.sent_markup()[-1], "Run vault payout"
+    ).split(":")[1]
+
+    harness.callback(f"autopay_cancel:{token}")
+
+    assert not any(call[0] == "vault_pay" for call in harness.api.calls)

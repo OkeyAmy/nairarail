@@ -121,6 +121,32 @@ export type PayoutTxResponse = {
   unsigned_tx: string | null;
 };
 
+export type VaultStatus = {
+  ok: boolean;
+  configured: boolean;
+  cluster?: string | null;
+  mandate?: string | null;
+  owner?: string | null;
+  vault_token?: string | null;
+  agent_mode?: string | null;
+};
+
+export type VaultPayResult = {
+  ok: boolean;
+  action: string;
+  code: string;
+  message: string;
+  txid?: string | null;
+  data?: {
+    amount_usdc?: string;
+    amount_out_cngn?: number;
+    receipt_id?: string;
+    payout_id?: string;
+    slot?: number;
+    mode?: string;
+  };
+};
+
 export type BatchResponse = {
   batch_id: string;
   payouts: Payout[];
@@ -418,6 +444,17 @@ export async function getPayout(payout_id: string): Promise<Payout> {
 
 export async function getPayoutTransaction(payout_id: string): Promise<PayoutTxResponse> {
   return apiRequest("GET", `/v1/payouts/${encodeURIComponent(payout_id)}/transaction`);
+}
+
+export async function getVault(): Promise<VaultStatus> {
+  return apiRequest("GET", "/v1/vault");
+}
+
+export async function payFromVault(
+  payee_id: string,
+  amount_usdc: number,
+): Promise<VaultPayResult> {
+  return apiRequest("POST", "/v1/vault/pay", { payee_id, amount_usdc });
 }
 
 export async function listRules(): Promise<Rule[]> {
