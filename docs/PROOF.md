@@ -56,7 +56,6 @@ vault spent 0.1 USDC and the recipient received 140 cNGN.
 
 - Mainnet settlement, audit and licensed liquidity.
 - cNGN redemption to a Nigerian bank account (issuer API + KYC).
-- Hardware TEE or attestation.
 - Token-2022 display in third-party wallets.
 
 ## Verify a receipt

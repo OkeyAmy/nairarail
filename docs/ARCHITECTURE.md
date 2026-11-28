@@ -1,8 +1,9 @@
 # NairaRail — architecture
 
 The system has five moving parts: the payer's wallet, the payer app, the desk,
-the cNGN token, and the receipt. The guard is a sixth, optional part that will
-let an agent spend without the payer signing every time.
+the cNGN token, and the receipt. The guard is a sixth part, implemented in
+[`programs/mandate`](../programs/mandate/README.md): it lets an agent spend from
+an owner-signed vault without the payer signing every time.
 
 ## 1. Components
 
@@ -88,21 +89,27 @@ A receipt is not a database row. It is:
 
 If the app disappears, the receipt still verifies from the chain and the memo.
 
-## 6. The guard (optional, next)
+## 6. The guard (`programs/mandate`)
 
-The guard is the existing Solana program. It holds value and enforces caps,
-allowlists, approval thresholds, expiry and freeze.
+The guard is the on-chain Solana program at
+[`programs/mandate`](../programs/mandate/README.md). It holds a vault and
+enforces an owner-signed mandate: caps, allowlists, approval thresholds, expiry,
+freeze and a rolling spend counter.
 
-Today it holds **native SOL** only. The plan is an **SPL vault**:
+It supports both a native SOL vault and an **SPL vault**:
 
 - a token account owned by the vault PDA, one per mint;
-- `deposit`: owner or payer funds the vault;
-- `execute`: the agent requests a transfer; the program checks the rules and
-  signs the SPL transfer with the vault PDA;
-- `withdraw`: owner exits at any time;
-- the same per-mint spend tracker that already exists.
+- `deposit_spl`: permissionless funding of the vault;
+- `execute_spl`: the agent requests a transfer; the program checks the policy
+  and signs the SPL transfer with the vault PDA **in the same instruction** that
+  writes the spend counter;
+- `withdraw_spl`: owner exits at any time;
+- the same per-mint spend tracker as the native path.
 
-Until that lands, the payer signs each fill and the app enforces the rules.
+The SPL path is implemented and tested (82 native + 36 SPL assertions on a local
+validator) and is used by **vault mode** (`NR_AGENT_MODE=vault`), where the agent
+signs and the payer does not. In the default payer-signed mode the program is
+not involved: the payer signs the USDC leg and the app enforces the rules.
 
 ## 7. Environments
 

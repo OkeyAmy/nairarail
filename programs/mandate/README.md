@@ -1,8 +1,8 @@
-# `programs/mandate` — Sealed Mandate on-chain custody program (P2)
+# `programs/mandate` — on-chain custody program (P2)
 
 A Solana program that holds a vault and enforces an owner-signed mandate before
-any money moves. It is the **authoritative value layer** of the hybrid model
-(board decision #17): the TEE decides *meaning*, the chain decides *value*.
+any money moves. It is the **authoritative value layer**: policy decisions may be
+made off chain, but only the chain moves value.
 
 > No key can move the vault. Every outflow is an instruction that re-checks the
 > owner-signed policy and updates the rolling spend counter in the same

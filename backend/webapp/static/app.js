@@ -14,6 +14,7 @@
   var DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
   var STALE_MS = 5 * 60 * 1000;
   var EXPLORER = "https://explorer.solana.com/tx/";
+  var CNGN_URL = "https://www.cngn.co";
 
   var state = {
     token: "",
@@ -1050,7 +1051,14 @@
       ),
       h("div", { class: "card balance-card" },
         h("div", { class: "label", text: "cNGN" }),
-        h("div", { class: "value" }, formatAmount(balances ? balances.cngn : 0, 6, 2, 2), h("span", { class: "unit", text: " cNGN" }))
+        h("div", { class: "value" }, formatAmount(balances ? balances.cngn : 0, 6, 2, 2), h("span", { class: "unit", text: " cNGN" })),
+        h("a", {
+          class: "small muted",
+          href: CNGN_URL,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          text: "What is cNGN?"
+        })
       )
     );
   }
@@ -2771,7 +2779,10 @@
           kvRow("cNGN mint", config.cngn_mint, { soft: true }),
           kvRow("Version", config.version, { soft: true })
         ),
-        h("p", { class: "small muted", text: "cNGN on devnet is an issuer test token. It cannot be redeemed for naira in this build." })
+        h("p", { class: "small muted" },
+          "cNGN on devnet is an issuer test token. It cannot be redeemed for naira in this build. ",
+          h("a", { href: CNGN_URL, target: "_blank", rel: "noopener noreferrer", text: "Read about cNGN at cngn.co" })
+        )
       ) : null,
       h("div", { class: "card" },
         h("h2", { text: "Ask NairaRail" }),
@@ -2790,8 +2801,9 @@
       ),
       h("div", { class: "card" },
         h("h2", { text: "About" }),
-        h("p", { class: "small muted", text: "NairaRail devnet build. Test funds only. No mainnet path is enabled." }),
+        h("p", { class: "small muted", text: "NairaRail devnet build. Test funds only. No mainnet path is enabled. cNGN is the Nigerian naira stablecoin issued by WrappedCBDC Ltd." }),
         h("ul", { class: "list" },
+          h("li", null, h("a", { class: "row-link", href: CNGN_URL, target: "_blank", rel: "noopener noreferrer" }, h("span", { class: "grow", text: "What is cNGN?" }), h("span", { class: "chev", text: "\u203a" }))),
           h("li", null, h("a", { class: "row-link", href: "/console" }, h("span", { class: "grow", text: "Dev console" }), h("span", { class: "chev", text: "\u203a" }))),
           h("li", null, h("a", { class: "row-link", href: "/health" }, h("span", { class: "grow", text: "API health" }), h("span", { class: "chev", text: "\u203a" }))),
           h("li", null, h("a", { class: "row-link", href: "/v1/public/metrics" }, h("span", { class: "grow", text: "Public metrics" }), h("span", { class: "chev", text: "\u203a" }))),

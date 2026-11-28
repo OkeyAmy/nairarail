@@ -34,7 +34,10 @@ never copied into an image. The chain port is bound to loopback.
 
 ## Telegram
 
-The bot needs a real token from [@BotFather](https://t.me/BotFather):
+The public bot is **https://t.me/NairaRail_bot**.
+
+To run your own, it needs a real token from
+[@BotFather](https://t.me/BotFather):
 
 ```sh
 # deploy/.env

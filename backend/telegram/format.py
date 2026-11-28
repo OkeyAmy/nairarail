@@ -330,6 +330,8 @@ def welcome_text(*, linked: str | None = None) -> str:
             "/payday — quote everyone you paid last time\n"
             "/status — last payout\n"
             "/help — all commands\n\n"
+            "cNGN is the Nigerian naira stablecoin (1 cNGN = ₦1), issued by\n"
+            "WrappedCBDC Ltd. What is cNGN? https://www.cngn.co\n\n"
             "Devnet only. Test funds. No money moves until you tap Confirm."
         )
     return (
@@ -344,6 +346,8 @@ def welcome_text(*, linked: str | None = None) -> str:
         "/rate — today's desk rate\n"
         "/pay 5.00 Ada — get a firm quote\n"
         "/help — all commands\n\n"
+        "cNGN is the Nigerian naira stablecoin (1 cNGN = ₦1), issued by\n"
+        "WrappedCBDC Ltd. What is cNGN? https://www.cngn.co\n\n"
         "Devnet only. Test funds. No money moves until you tap Confirm."
     )
 

@@ -268,7 +268,7 @@ Rule id: <id>
 - wallet, network, disconnect.
 - display currency (USDC / ₦).
 - notifications (email, Telegram later).
-- security: revoke agent, freeze, withdraw (native guard).
+- security: revoke agent, freeze, withdraw (mandate program).
 - recovery.
 - about: version, devnet badge, docs.
 

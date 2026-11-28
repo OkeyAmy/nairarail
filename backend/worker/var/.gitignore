@@ -1,0 +1,3 @@
+# Worker runtime state (schedules, run log, holds). Never committed.
+*
+!.gitignore

@@ -44,7 +44,8 @@ review.
 
 The devnet token is the issuer's test deployment, not a token we minted. That
 matters: the custody and transfer code is the same code that will touch the
-mainnet token.
+mainnet token. **cNGN is the Nigerian naira stablecoin issued by WrappedCBDC
+Ltd, pegged 1:1 to the naira; see [cngn.co](https://www.cngn.co).**
 
 ## 5. The flow
 
@@ -134,16 +135,19 @@ The page-by-page contract is in [`PAGES.md`](PAGES.md).
 - wallet-to-wallet cNGN transfer;
 - atomic USDC → cNGN fill with two signers;
 - receipt memo inside the fill;
-- native-SOL guard with 82 passing tests;
+- the mandate program (guard): native SOL and SPL vault, 82 native + 36 SPL
+  assertions on a local validator;
+- vault mode: autonomous payout with the payer absent;
+- payer web app with SIWS, receipt page, payday batch and schedules;
+- Telegram bot and the conversational agent;
 - mainnet route quote (read-only).
 
 **Coming soon**
 
-- SPL vault so the agent can spend USDC autonomously under the guard;
 - mainnet corridor and real liquidity;
 - cNGN redemption to a Nigerian bank (issuer API + KYC);
-- wallet UI and Token-2022 rendering;
-- Telegram, schedules, batch paydays;
+- approval inbox for held payouts;
+- Token-2022 rendering in third-party wallets;
 - audit.
 
 ## 11. Business and regulation
@@ -170,10 +174,8 @@ a real use case before any licence.
 
 ## 13. Roadmap
 
-1. **Payer app + receipt page** on devnet, single payout.
-2. **Payday batch** and saved payees.
-3. **SPL vault** and autonomous spend under the guard.
-4. **Mainnet pilot** with a licensed desk partner.
-5. **Redemption** to bank accounts through the issuer.
-6. **Telegram + schedules** for recurring paydays.
-7. **Second corridor** only after the first is profitable.
+1. **Mainnet pilot** with a licensed desk partner.
+2. **Redemption** to bank accounts through the issuer.
+3. **Approval inbox** for held payouts.
+4. **Audit** of the mandate program.
+5. **Second corridor** only after the first is profitable.

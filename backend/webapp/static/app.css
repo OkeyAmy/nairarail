@@ -374,6 +374,7 @@ details.card[open] > summary::after { content: "\2212"; }
 .balance-card .label { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; }
 .balance-card .value { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
 .balance-card .unit { font-size: .78rem; color: var(--muted); font-weight: 500; }
+.balance-card a.small { display: inline-block; margin-top: 4px; }
 
 .wallet-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .wallet-card .grow { flex: 1 1 180px; min-width: 0; }
