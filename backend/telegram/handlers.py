@@ -2177,15 +2177,17 @@ class TelegramApp:
             return
 
         if result.get("unsigned_tx") and not self.config.dev_mode:
+            payout_id = str(payout.get("id") or "")
+            url = (
+                self.config.sign_url(payout_id)
+                if payout_id
+                else f"{self.config.receipt_base}/app"
+            )
             self._edit_or_send(
                 chat_id,
                 message_id,
-                "Signing required.\n"
-                "Code: AUTH\n"
-                "Quote accepted. Open the payer app to sign. This bot only "
-                "auto-submits in dev mode.\n\n"
-                "No money moved.",
-                fmt.no_keyboard(),
+                fmt.signing_text(payout, url),
+                fmt.signing_keyboard(url),
             )
             return
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from backend.telegram import format as fmt
+from backend.telegram.config import TelegramConfig
 from backend.telegram.handlers import ApiError
 from telegram_support import (
     OTHER_CHAT,
@@ -401,6 +402,34 @@ def test_confirm_held_shows_held_and_no_money_moved():
     edited = harness.transport.edited_texts()[-1]
     assert "Payout held." in edited
     assert "No money moved." in edited
+
+
+def test_confirm_without_dev_mode_hands_out_the_signing_link():
+    config = TelegramConfig(
+        bot_token="test-token",
+        api_url="http://127.0.0.1:8790",
+        public_url="https://nr.test",
+        dev_mode=False,
+        rate_capacity=100,
+        rate_refill_seconds=0.001,
+    )
+    harness = linked_harness(config=config)
+    harness.api.add_payee("Ada", WALLET_B)
+    harness.api.payout_status = "built"
+    harness.api.unsigned_tx = "base64-partial-transaction"
+
+    harness.send("/pay 5 Ada")
+    quote_id = quote_button(harness.transport.sent_markup()[-1], "Confirm").split(":")[1]
+
+    assert harness.callback(f"pay:{quote_id}") is True
+
+    edited = harness.transport.edited_texts()[-1]
+    assert "Payout ready to sign." in edited
+    assert "https://nr.test/app/sign/py_1" in edited
+    assert "No money moved." in edited
+    button = harness.transport.edited_markup()[-1]["inline_keyboard"][0][0]
+    assert button["text"] == "Open payer app to sign"
+    assert button["url"] == "https://nr.test/app/sign/py_1"
 
 
 def test_expired_quote_edits_the_message_and_does_not_pay():

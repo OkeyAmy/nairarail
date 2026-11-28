@@ -119,6 +119,47 @@ def test_submit_a_signed_transaction(client, desk):
     assert len(desk.submits) == 1
 
 
+def test_payer_can_fetch_the_transaction_waiting_to_be_signed(client):
+    payee = make_payee(client)
+    make_rule(client)
+    quote = make_quote(client, payee["id"], amount=5_000_000)
+    built = _payout(client, quote["id"]).json()["payout"]
+
+    response = client.get(
+        f"/v1/payouts/{built['id']}/transaction", headers=dev_headers(PAYER)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["payout"]["id"] == built["id"]
+    assert body["unsigned_tx"] == f"unsigned-{quote['id']}"
+
+    # Only the payer who built it may read the transaction.
+    other = client.get(
+        f"/v1/payouts/{built['id']}/transaction", headers=dev_headers(OTHER_PAYER)
+    )
+    assert other.status_code == 404
+
+
+def test_transaction_endpoint_refuses_a_settled_payout(client, desk):
+    payee = make_payee(client)
+    make_rule(client)
+    quote = make_quote(client, payee["id"])
+    built = _payout(client, quote["id"]).json()["payout"]
+
+    submit = client.post(
+        f"/v1/payouts/{built['id']}/submit",
+        json={"signed_tx": "payer-signed-base64"},
+        headers=dev_headers(PAYER),
+    )
+    assert submit.status_code == 200, submit.text
+
+    response = client.get(
+        f"/v1/payouts/{built['id']}/transaction", headers=dev_headers(PAYER)
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "VALIDATION"
+
+
 def test_batch_builds_every_leg(client):
     payee = make_payee(client)
     make_rule(client)

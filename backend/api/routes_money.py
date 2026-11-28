@@ -30,6 +30,7 @@ from .schemas import (
     PayoutOut,
     PayoutResponse,
     PayoutSubmit,
+    PayoutTxResponse,
     QuoteCreate,
     QuoteOut,
     ReceiptOut,
@@ -177,6 +178,34 @@ def get_payout(
     if payout is None:
         raise NairaError(NOT_FOUND, "payout not found", detail={"payout_id": payout_id})
     return payout
+
+
+@router.get("/v1/payouts/{payout_id}/transaction", response_model=PayoutTxResponse)
+def get_payout_transaction(
+    payout_id: str,
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+) -> dict[str, object]:
+    """Hand a signed-in payer the transaction built for their own payout.
+
+    The bot builds a payout on Telegram, but only the wallet can sign it. This
+    endpoint lets the payer app pick that exact transaction up again, so the
+    bot can hand out a link instead of a dead end.
+    """
+
+    from ..core.models import PayoutStatus
+
+    payout = store.payouts.get_for_payer(payout_id, payer)
+    if payout is None:
+        raise NairaError(NOT_FOUND, "payout not found", detail={"payout_id": payout_id})
+    if payout.status != PayoutStatus.BUILT or not payout.unsigned_tx:
+        raise NairaError(
+            VALIDATION,
+            "this payout has no transaction waiting to be signed",
+            status=409,
+            detail={"payout_id": payout_id, "status": payout.status.value},
+        )
+    return {"payout": payout, "unsigned_tx": payout.unsigned_tx}
 
 
 @router.post("/v1/payouts/{payout_id}/submit", response_model=PayoutResponse)

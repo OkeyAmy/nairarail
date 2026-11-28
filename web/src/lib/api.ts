@@ -116,6 +116,11 @@ export type PayoutResponse = {
   receipt: Receipt | null;
 };
 
+export type PayoutTxResponse = {
+  payout: Payout;
+  unsigned_tx: string | null;
+};
+
 export type BatchResponse = {
   batch_id: string;
   payouts: Payout[];
@@ -409,6 +414,10 @@ export async function listPayouts(limit = 50): Promise<Payout[]> {
 
 export async function getPayout(payout_id: string): Promise<Payout> {
   return apiRequest("GET", `/v1/payouts/${encodeURIComponent(payout_id)}`);
+}
+
+export async function getPayoutTransaction(payout_id: string): Promise<PayoutTxResponse> {
+  return apiRequest("GET", `/v1/payouts/${encodeURIComponent(payout_id)}/transaction`);
 }
 
 export async function listRules(): Promise<Rule[]> {

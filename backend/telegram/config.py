@@ -113,6 +113,11 @@ class TelegramConfig:
     def payout_url(self, payout_id: str) -> str:
         return f"{self.receipt_base}/payouts/{payout_id}"
 
+    def sign_url(self, payout_id: str) -> str:
+        """The payer app page that signs one built payout."""
+
+        return f"{self.receipt_base}/app/sign/{quote(str(payout_id), safe='')}"
+
     def link_url(self, code: str) -> str:
         """The web page that binds a wallet to this Telegram account."""
 

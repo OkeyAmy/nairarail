@@ -78,10 +78,9 @@ export const MEMO_PROGRAM_ID = new PublicKey(
 export const DECIMALS = 6;
 export const TRANSFER_CHECKED = 12;
 
-// The one wallet this service must never sign for or build against.
-export const DENIED_WALLETS = [
-  "At62bHQuPUKBF8LsC4Gzm4pyPCGCYHr8ChvkXULq3UFR",
-];
+// The owner wallet is allowed as a *payer* or recipient. It must never be the
+// desk signer; chaind refuses to start if NR_DESK_WALLET is this address.
+export const DENIED_WALLETS = [];
 
 export class ChainError extends Error {
   constructor(code, message, detail = undefined, status = null) {

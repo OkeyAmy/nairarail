@@ -270,6 +270,7 @@ class DeskService:
         self.inventory = inventory or Inventory()
         self._paused = self.cfg.paused
         self._synced = False
+        self._last_sync = 0.0
         self._lock = threading.RLock()
 
     def _build_rate_source(self, config: Any | None) -> RateSource:
@@ -384,10 +385,15 @@ class DeskService:
         with self._lock:
             self.inventory.set_balances(int(balances["usdc"]), int(balances["cngn"]), self._now())
             self._synced = True
+            self._last_sync = self._now()
         return self.inventory.snapshot()
 
     def _ensure_synced(self) -> None:
-        if self._synced or not self.cfg.auto_sync:
+        if not self.cfg.auto_sync:
+            return
+        # The desk's on-chain balance changes when a payout or a manual
+        # top-up lands. Cache it briefly, but never forever.
+        if self._synced and (self._now() - self._last_sync) < 10.0:
             return
         self.sync()
 

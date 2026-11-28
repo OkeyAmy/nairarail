@@ -108,7 +108,7 @@ class ChaindHttpTests(unittest.TestCase):
         self.assertEqual(body["code"], "VALIDATION")
         self.assertIn("desk", body["message"])
 
-    def test_build_fill_refuses_the_protected_owner_wallet(self):
+    def test_build_fill_allows_the_owner_wallet_as_payer(self):
         response = harness.post(
             self.url,
             "/build-fill",
@@ -122,8 +122,26 @@ class ChaindHttpTests(unittest.TestCase):
                 "nonce": "q_test",
             },
         )
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["code"], "SIGNING_REFUSED")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json().get("ok"))
+
+    def test_build_fill_refuses_a_foreign_desk(self):
+        response = harness.post(
+            self.url,
+            "/build-fill",
+            {
+                "payer": harness.PAYER,
+                "desk": DENIED,
+                "recipient": harness.RECIPIENT,
+                "usdc": 100_000,
+                "cngn": 137_200_000,
+                "rate_micro": 1_400_000_000,
+                "nonce": "q_test",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "VALIDATION")
+        self.assertIn("desk", response.json()["message"])
 
     def test_build_fill_rejects_missing_fields(self):
         for body in ({}, {"payer": harness.PAYER}, {"payer": harness.PAYER, "desk": harness.DESK}):

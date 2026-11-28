@@ -133,6 +133,7 @@ class FakeApi:
         self.payout_error: ApiError | None = None
         self.payout_status = "settled"
         self.payout_error_code: str | None = None
+        self.unsigned_tx: str | None = None
         self.receipt_id: str | None = None
         self.rate_micro = RATE_MICRO
         self.spread_bps = SPREAD_BPS
@@ -361,7 +362,7 @@ class FakeApi:
             "updated_at": "2026-11-28T09:01:00Z",
         }
         self.payouts.append(payout)
-        response: dict[str, Any] = {"payout": payout, "unsigned_tx": None}
+        response: dict[str, Any] = {"payout": payout, "unsigned_tx": self.unsigned_tx}
         if receipt_id:
             response["receipt"] = {
                 "id": receipt_id,

@@ -130,6 +130,13 @@ class PayoutResponse(ApiModel):
     receipt: "ReceiptOut | None" = None
 
 
+class PayoutTxResponse(ApiModel):
+    """The exact transaction a payer still has to sign, plus its payout."""
+
+    payout: PayoutOut
+    unsigned_tx: str | None = None
+
+
 class BatchCreate(ApiModel):
     quote_ids: Annotated[list[str], Field(min_length=1, max_length=100)]
 

@@ -59,6 +59,7 @@ import {
 } from "../lib/wallet";
 import { ErrorBanner, StatusPill, type AppTab } from "./app/types";
 import { SendView } from "./app/SendView";
+import { SignView } from "./app/SignView";
 import { PayeesView } from "./app/PayeesView";
 import { ActivityView } from "./app/ActivityView";
 import { RulesView } from "./app/RulesView";
@@ -106,6 +107,12 @@ export function AppPage() {
   const [openNewPayee, setOpenNewPayee] = useState(false);
 
   const tab = tabFromLocation(location.pathname, location.hash);
+  const signId = (() => {
+    const path = location.pathname.match(/^\/app\/sign\/([^/]+)/);
+    if (path) return decodeURIComponent(path[1]);
+    const hash = (location.hash || "").match(/^#?\/?sign\/([^/]+)/);
+    return hash ? decodeURIComponent(hash[1]) : "";
+  })();
   const connectBtn = useLift(2);
 
   function goTab(next: AppTab) {
@@ -257,6 +264,47 @@ export function AppPage() {
       {signingIn ? "Signing in…" : "Sign in"}
     </button>
   );
+
+  if (signId) {
+    return (
+      <Shell rightSlot={walletSlot} compactFooter>
+        <main className="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-5 md:pt-8 md:pb-14">
+          {signedIn ? (
+            <SignView
+              payoutId={signId}
+              payer={session.payer}
+              network={network}
+              payees={payees}
+              onSettled={refreshAccount}
+            />
+          ) : (
+            <div className="mx-auto max-w-xl space-y-5 pt-4">
+              <ErrorBanner error={authError} onDismiss={() => setAuthError(null)} />
+              <div className="surface rounded-[1.75rem] p-6 sm:p-8">
+                <h1 className="font-display text-4xl leading-tight tracking-tight sm:text-5xl">
+                  Sign in to sign this payout.
+                </h1>
+                <p className="mt-3 text-[15px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                  This link belongs to a payout built in Telegram. Sign in with the same wallet to
+                  approve it.
+                </p>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void onSignIn()}
+                  className="pressable mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-3.5 text-[15px] font-semibold disabled:opacity-60"
+                  style={{ background: "var(--brand)", color: "var(--brand-ink)" }}
+                >
+                  {signingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+                  {signingIn ? "Waiting for signature…" : `Connect ${detectWallet()?.name || "Solana wallet"}`}
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
+      </Shell>
+    );
+  }
 
   return (
     <Shell rightSlot={walletSlot} compactFooter>

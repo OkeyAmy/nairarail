@@ -827,6 +827,7 @@
     if (route === "send/failed") { renderFailed(token); return; }
     if (route === "activity") { renderActivity(token); return; }
     if (route.indexOf("activity/") === 0) { renderPayoutDetail(token, route.slice(9)); return; }
+    if (route.indexOf("sign/") === 0) { renderSignPage(token, route.slice(5)); return; }
     if (route === "payees" || route === "payees/new") { renderPayees(token, route === "payees/new"); return; }
     if (route === "rules") { renderRules(token); return; }
     if (route === "agent") { renderAgent(token); return; }
@@ -1890,6 +1891,122 @@
         h("label", { class: "field" }, h("span", { text: "Filter" }), filter)
       ),
       h("div", { class: "card" }, payouts.length ? list : h("div", { class: "empty", text: "No payouts yet. Send the first one." }))
+    ));
+  }
+
+  // ------------------------------------------------------------------- sign
+  async function renderSignPage(token, payoutId) {
+    if (!hasSession()) {
+      await renderSignedOut(token);
+      return;
+    }
+    mount(loadingView("Loading the transaction\u2026"));
+    var loaded = null;
+    var loadError = null;
+    try {
+      loaded = await api(
+        "GET",
+        "/v1/payouts/" + encodeURIComponent(payoutId) + "/transaction"
+      );
+    } catch (error) {
+      loadError = error;
+    }
+    if (token !== state.tokenSeq) {
+      return;
+    }
+    if (!hasSession()) {
+      await renderSignedOut(token);
+      return;
+    }
+    if (loadError) {
+      var retryHref = "#/activity/" + encodeURIComponent(payoutId);
+      var hint =
+        loadError.code === "NOT_FOUND"
+          ? "This payout belongs to a different wallet. Sign in with the wallet that built it, then open the link again."
+          : "Nothing is waiting to be signed for this payout.";
+      mount(h("div", { class: "stack" },
+        screenHead("Sign payout"),
+        h("div", { class: "card" },
+          h("h2", { text: hint }),
+          h("p", { class: "small muted", text: (loadError.code || "ERROR") + " \u00b7 " + (loadError.message || "") })
+        ),
+        h("div", { class: "card" },
+          h("p", { class: "small muted", text: "Signed in as " + (state.wallet || "unknown wallet") })
+        ),
+        h("a", { class: "btn btn-ghost", href: retryHref, text: "Open payout" })
+      ));
+      return;
+    }
+
+    try {
+      var payees = await api("GET", "/v1/payees");
+      if (Array.isArray(payees)) {
+        state.payees = payees;
+      }
+    } catch (_) {
+      // The page still works without the payee's display name.
+    }
+
+    var payout = loaded.payout || {};
+    var unsignedTx = loaded.unsigned_tx || "";
+    var statusNode = h("p", { class: "small muted" });
+    var button = h("button", {
+      class: "btn btn-primary btn-wide",
+      type: "button",
+      text: "Sign & send"
+    });
+
+    button.addEventListener("click", async function () {
+      if (!unsignedTx) {
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Waiting for your wallet\u2026";
+      statusNode.textContent = "Approve the transaction in your wallet. It costs a network fee.";
+      try {
+        var signed = await signTransaction(unsignedTx);
+        button.textContent = "Submitting\u2026";
+        var result = await api(
+          "POST",
+          "/v1/payouts/" + encodeURIComponent(payout.id || payoutId) + "/submit",
+          { signed_tx: signed }
+        );
+        var receipt = (result && result.receipt) || null;
+        if (receipt && receipt.id) {
+          window.location.href = "/r/" + encodeURIComponent(receipt.id);
+          return;
+        }
+        var settled = (result && result.payout) || {};
+        if (settled.id) {
+          nav("activity/" + encodeURIComponent(settled.id));
+          return;
+        }
+        nav("activity");
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = "Sign & send";
+        statusNode.textContent =
+          ((error && error.code) || "ERROR") + " \u00b7 " +
+          ((error && error.message) || "The payout was not submitted.");
+      }
+    });
+
+    mount(h("div", { class: "stack" },
+      screenHead("Sign payout", statusPill(payout.status || "built")),
+      h("div", { class: "card" },
+        h("dl", { class: "kv" },
+          kvRow("Out", naira(payout.amount_out_cngn || 0), { big: true }),
+          kvRow("In", usdc(payout.amount_in_usdc || 0)),
+          kvRow("Payee", (findPayee(payout.payee_id) || {}).name || short(payout.payee_id || "", 6), { soft: true }),
+          kvRow("Payout", payout.id || payoutId, { soft: true })
+        ),
+        h("p", { class: "small" },
+          "Telegram built this payout but cannot sign it. This page asks your wallet to approve exactly this transaction."
+        ),
+        button,
+        statusNode
+      ),
+      h("a", { class: "btn btn-ghost", href: "#/activity", text: "Not now" })
     ));
   }
 

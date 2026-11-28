@@ -783,6 +783,39 @@ def failure_text(code: str, message: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def signing_text(payout: Mapping[str, Any] | None, url: str) -> str:
+    """One built payout, waiting for the payer's wallet signature."""
+
+    lines = ["Payout ready to sign.", "Code: AUTH"]
+    if payout:
+        amount_in = int(_first(payout, "amount_in_usdc", default=0) or 0)
+        amount_out = int(_first(payout, "amount_out_cngn", default=0) or 0)
+        if amount_in or amount_out:
+            lines.append(f"{format_usdc(amount_in)} \u2192 {format_ngn(amount_out)}")
+    lines.extend(
+        [
+            "",
+            "Open the payer app to sign:",
+            url,
+            "",
+            "Telegram cannot sign a transaction for you. The app asks your "
+            "wallet to approve this one payout.",
+            "",
+            "No money moved.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def signing_keyboard(url: str) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [{"text": "Open payer app to sign", "url": url}]
+        ]
+    }
+
+
+
 def held_text(
     payout: Mapping[str, Any] | None = None, *, reason: str | None = None
 ) -> str:

@@ -38,6 +38,14 @@ rsync -a \
   --exclude '*.key' \
   "$ROOT/deploy/" "$DEST/deploy/"
 
+# React frontend: source only. ``dist`` is built by Dockerfile.api or copied
+# to the server after a local build; node_modules never ships.
+rsync -a \
+  --exclude 'node_modules/' \
+  --exclude 'dist/' \
+  --exclude '.vite/' \
+  "$ROOT/web/" "$DEST/web/"
+
 # Guard program: source, client, tests, IDL; no build output
 rsync -a \
   --exclude 'target/' \
