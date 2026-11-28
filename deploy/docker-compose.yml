@@ -1,0 +1,140 @@
+# NairaRail devnet stack.
+#
+#   cp deploy/.env.example deploy/.env     # then fill NR_ADMIN_TOKEN and keys
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Devnet only. The compose file mounts deploy/.env into every service. That file
+# is git-ignored; never commit it.
+#
+# Telegram note: the bot needs a real NR_TELEGRAM_BOT_TOKEN from @BotFather.
+# With the placeholder empty, the telegram service prints a note and exits 0;
+# api, chaind and worker keep running. Set the token in deploy/.env to start it.
+
+name: nairarail
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    init: true
+    env_file:
+      - .env
+    environment:
+      NR_DB: /data/nairarail.db
+      NR_API_HOST: 0.0.0.0
+      NR_API_PORT: "8790"
+      NR_CHAIN_URL: http://chaind:8791
+      NR_PUBLIC_URL: ${NR_PUBLIC_URL:-http://localhost:8790}
+    ports:
+      - "${NR_API_BIND:-127.0.0.1}:${NR_API_PORT:-8790}:8790"
+    volumes:
+      - api-data:/data
+    depends_on:
+      - chaind
+    restart: unless-stopped
+
+  chaind:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.chain
+    init: true
+    env_file:
+      - .env
+    environment:
+      NR_CHAIN_HOST: 0.0.0.0
+      NR_CHAIN_PORT: "8791"
+      NR_DESK_KEYPAIR: /keys/desk.json
+      NR_TEST_PAYER_KEYPAIR: /keys/payer.json
+    # The desk keypair is mounted read-only; it is never in the image.
+    volumes:
+      - ${NR_KEYS_DIR:-./secrets}:/keys:ro
+    # Loopback only: the adapter is the only component that co-signs.
+    ports:
+      - "127.0.0.1:${NR_CHAIN_PORT:-8791}:8791"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8791/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    init: true
+    env_file:
+      - .env
+    command: ["python", "-m", "backend.worker", "--interval", "60"]
+    environment:
+      NR_API_URL: http://api:8790
+      NR_CHAIN_URL: http://chaind:8791
+      NR_DB: /data/nairarail.db
+      NR_WORKER_STATE: /var/lib/nairarail/state.json
+      NR_TEST_PAYER_KEYPAIR: /keys/payer.json
+    volumes:
+      - api-data:/data
+      - worker-state:/var/lib/nairarail
+      - ${NR_KEYS_DIR:-./secrets}:/keys:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # The bot needs a real NR_TELEGRAM_BOT_TOKEN in deploy/.env. Without it this
+  # service logs that it is skipped and exits 0; nothing else fails.
+  telegram:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    init: true
+    env_file:
+      - .env
+    command:
+      - python
+      - -c
+      - |
+        import os, sys
+        if not os.environ.get("NR_TELEGRAM_BOT_TOKEN", "").strip():
+            print("telegram: NR_TELEGRAM_BOT_TOKEN is empty; bot not started (set it in deploy/.env)", file=sys.stderr)
+            sys.exit(0)
+        os.execvp("python", ["python", "-m", "backend.telegram"])
+    environment:
+      NR_API_URL: http://api:8790
+      NR_PUBLIC_URL: ${NR_PUBLIC_URL:-http://localhost:8790}
+      NR_DB: /data/nairarail.db
+    volumes:
+      - api-data:/data
+    depends_on:
+      - api
+    restart: on-failure:3
+
+  # Public HTTPS edge. Enable with: docker compose --profile prod up -d
+  # Caddy gets the certificate for nairarail.okeyamy.xyz automatically.
+  caddy:
+    image: caddy:2
+    profiles: ["prod"]
+    init: true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  api-data:
+  worker-state:
+  caddy-data:
+  caddy-config:

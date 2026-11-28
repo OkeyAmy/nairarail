@@ -1,0 +1,18 @@
+[package]
+name = "mandate"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "mandate"
+
+[dependencies]
+solana-program = "6.0.0"
+solana-system-interface = "3.3.0"
+bytemuck = { version = "1", features = ["derive"] }
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

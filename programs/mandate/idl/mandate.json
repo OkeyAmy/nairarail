@@ -1,0 +1,1771 @@
+{
+  "version": "0.2.0",
+  "name": "mandate",
+  "metadata": {
+    "origin": "hand-written (no anchor)",
+    "programId": "7XwNTpt5CFC7Z7S9US2Uts3C9yzH5XWPE6etYznZnn8",
+    "cluster": "devnet",
+    "interfaceDoc": "programs/mandate/INTERFACE.md",
+    "encoding": "tag u8 + fixed little-endian fields; accounts: 8-byte sha256(\"account:<Name>\")[..8] discriminator",
+    "nativeMint": "So11111111111111111111111111111111111111112",
+    "frozenAt": "epoch 30 / P2"
+  },
+  "instructions": [
+    {
+      "name": "initialize",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false,
+          "pda": {
+            "seeds": [
+              "\"mandate\"",
+              "owner",
+              "agent"
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false,
+          "pda": {
+            "seeds": [
+              "\"vault\"",
+              "mandate",
+              "nativeMint"
+            ]
+          }
+        },
+        {
+          "name": "spendTracker",
+          "isMut": true,
+          "isSigner": false,
+          "pda": {
+            "seeds": [
+              "\"spend\"",
+              "mandate"
+            ]
+          }
+        },
+        {
+          "name": "logAnchor",
+          "isMut": true,
+          "isSigner": false,
+          "pda": {
+            "seeds": [
+              "\"log\"",
+              "mandate"
+            ]
+          }
+        },
+        {
+          "name": "attestation",
+          "isMut": true,
+          "isSigner": false,
+          "pda": {
+            "seeds": [
+              "\"attestation\"",
+              "mandate"
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "codeHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "policyHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "attestMaxAgeSecs",
+          "type": "i64"
+        }
+      ],
+      "discriminator": [
+        0
+      ]
+    },
+    {
+      "name": "deposit",
+      "accounts": [
+        {
+          "name": "depositor",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        1
+      ]
+    },
+    {
+      "name": "execute",
+      "accounts": [
+        {
+          "name": "agentSigner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "spendTracker",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "destination",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": "requiredIffAmountGtApprovalThreshold"
+        },
+        {
+          "name": "attestation",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "routeProgram",
+          "isMut": false,
+          "isSigner": false,
+          "optional": true
+        },
+        {
+          "name": "routeMetas",
+          "isMut": false,
+          "isSigner": false,
+          "optional": true,
+          "rest": true
+        }
+      ],
+      "args": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "intentSeq",
+          "type": "u64"
+        },
+        {
+          "name": "policyVersion",
+          "type": "u64"
+        },
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "routeId",
+          "type": "u16"
+        },
+        {
+          "name": "cpiLen",
+          "type": "u8"
+        },
+        {
+          "name": "cpiData",
+          "type": "bytes"
+        }
+      ],
+      "discriminator": [
+        2
+      ]
+    },
+    {
+      "name": "withdraw",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "destination",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        3
+      ]
+    },
+    {
+      "name": "freeze",
+      "accounts": [
+        {
+          "name": "signer",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "frozen",
+          "type": "u8"
+        }
+      ],
+      "discriminator": [
+        4
+      ]
+    },
+    {
+      "name": "updatePolicy",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "codeHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "policyHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "reduceOnlyOnFreeze",
+          "type": "u8"
+        }
+      ],
+      "discriminator": [
+        5
+      ]
+    },
+    {
+      "name": "setGuardians",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "guardians",
+          "type": "[publicKey;3]"
+        },
+        {
+          "name": "threshold",
+          "type": "u8"
+        }
+      ],
+      "discriminator": [
+        6
+      ]
+    },
+    {
+      "name": "logAnchor",
+      "accounts": [
+        {
+          "name": "signer",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "logAnchor",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "root",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "eventCount",
+          "type": "u64"
+        },
+        {
+          "name": "firstSeq",
+          "type": "u64"
+        },
+        {
+          "name": "lastSeq",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        7
+      ]
+    },
+    {
+      "name": "setLimits",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "perTxMax",
+          "type": "u64"
+        },
+        {
+          "name": "windowCap",
+          "type": "u64"
+        },
+        {
+          "name": "approvalThreshold",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        8
+      ]
+    },
+    {
+      "name": "addDestination",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        }
+      ],
+      "discriminator": [
+        9
+      ]
+    },
+    {
+      "name": "removeDestination",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        }
+      ],
+      "discriminator": [
+        10
+      ]
+    },
+    {
+      "name": "addProgram",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "discriminator",
+          "type": "[u8;8]"
+        },
+        {
+          "name": "maxOutflow",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        11
+      ]
+    },
+    {
+      "name": "removeProgram",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        }
+      ],
+      "discriminator": [
+        12
+      ]
+    },
+    {
+      "name": "setRoute",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "routeId",
+          "type": "u16"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "metasHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "maxSlippageBps",
+          "type": "u16"
+        }
+      ],
+      "discriminator": [
+        13
+      ]
+    },
+    {
+      "name": "removeRoute",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "routeId",
+          "type": "u16"
+        }
+      ],
+      "discriminator": [
+        14
+      ]
+    },
+    {
+      "name": "setWindow",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "cooldownSecs",
+          "type": "u32"
+        },
+        {
+          "name": "maxActionsPerHour",
+          "type": "u16"
+        },
+        {
+          "name": "hoursStart",
+          "type": "u8"
+        },
+        {
+          "name": "hoursEnd",
+          "type": "u8"
+        }
+      ],
+      "discriminator": [
+        15
+      ]
+    },
+    {
+      "name": "setAttestation",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "mode",
+          "type": "u8"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "maxAgeSecs",
+          "type": "i64"
+        }
+      ],
+      "discriminator": [
+        16
+      ]
+    },
+    {
+      "name": "proposeOwner",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "expectedVersion",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "executeAfter",
+          "type": "i64"
+        }
+      ],
+      "discriminator": [
+        17
+      ]
+    },
+    {
+      "name": "acceptOwner",
+      "accounts": [
+        {
+          "name": "newOwner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminator": [
+        18
+      ]
+    },
+    {
+      "name": "guardianRotateOwner",
+      "accounts": [
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "guardians",
+          "isMut": false,
+          "isSigner": true,
+          "rest": true
+        }
+      ],
+      "args": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "executeAfter",
+          "type": "i64"
+        }
+      ],
+      "discriminator": [
+        19
+      ]
+    },
+    {
+      "name": "cancelOwnerProposal",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "discriminator": [
+        20
+      ]
+    },
+    {
+      "name": "attest",
+      "accounts": [
+        {
+          "name": "registrar",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "attestation",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "codeHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "quoteSha256",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "issuedAt",
+          "type": "i64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "seq",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        21
+      ]
+    },
+    {
+      "name": "migrate",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": true,
+          "isSigner": false
+        }
+      ],
+      "args": [],
+      "reserved": true,
+      "note": "always fails with MigrationNotEnabled",
+      "discriminator": [
+        22
+      ]
+    },
+    {
+      "name": "depositSpl",
+      "accounts": [
+        {
+          "name": "depositor",
+          "isMut": true,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "mint",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "depositorToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "vaultToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "associatedTokenProgram",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "systemProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        23
+      ]
+    },
+    {
+      "name": "executeSpl",
+      "accounts": [
+        {
+          "name": "agent",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "tracker",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "destination",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "attestation",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vaultToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "destinationToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "mint",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "intentSeq",
+          "type": "u64"
+        },
+        {
+          "name": "policyVersion",
+          "type": "u64"
+        },
+        {
+          "name": "kind",
+          "type": "u8"
+        }
+      ],
+      "discriminator": [
+        24
+      ]
+    },
+    {
+      "name": "withdrawSpl",
+      "accounts": [
+        {
+          "name": "owner",
+          "isMut": false,
+          "isSigner": true
+        },
+        {
+          "name": "mandate",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "vault",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "vaultToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "ownerToken",
+          "isMut": true,
+          "isSigner": false
+        },
+        {
+          "name": "mint",
+          "isMut": false,
+          "isSigner": false
+        },
+        {
+          "name": "tokenProgram",
+          "isMut": false,
+          "isSigner": false
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ],
+      "discriminator": [
+        25
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Mandate",
+      "discriminator": [
+        113,
+        216,
+        98,
+        159,
+        185,
+        63,
+        55,
+        18
+      ],
+      "space": 3184,
+      "fields": [
+        {
+          "name": "version",
+          "type": "u64"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "ownerRotateAfter",
+          "type": "i64"
+        },
+        {
+          "name": "codeHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "policyHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "createdAt",
+          "type": "i64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "status",
+          "type": "u8"
+        },
+        {
+          "name": "bump",
+          "type": "u8"
+        },
+        {
+          "name": "guardianThreshold",
+          "type": "u8"
+        },
+        {
+          "name": "flags",
+          "type": "u8"
+        },
+        {
+          "name": "policy",
+          "type": "Policy"
+        },
+        {
+          "name": "guardians",
+          "type": "[publicKey;3]"
+        },
+        {
+          "name": "attestation",
+          "type": "AttestationPolicy"
+        }
+      ]
+    },
+    {
+      "name": "Vault",
+      "discriminator": [
+        211,
+        8,
+        232,
+        43,
+        2,
+        152,
+        117,
+        119
+      ],
+      "space": 112,
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "totalDeposited",
+          "type": "u64"
+        },
+        {
+          "name": "totalWithdrawn",
+          "type": "u64"
+        },
+        {
+          "name": "totalSpent",
+          "type": "u64"
+        },
+        {
+          "name": "rentExemptMin",
+          "type": "u64"
+        },
+        {
+          "name": "bump",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "SpendTracker",
+      "discriminator": [
+        180,
+        17,
+        195,
+        180,
+        162,
+        207,
+        239,
+        205
+      ],
+      "space": 3464,
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "intentSeq",
+          "type": "u64"
+        },
+        {
+          "name": "lastActionTs",
+          "type": "i64"
+        },
+        {
+          "name": "windowHourTs",
+          "type": "i64"
+        },
+        {
+          "name": "actionsThisHour",
+          "type": "u16"
+        },
+        {
+          "name": "bump",
+          "type": "u8"
+        },
+        {
+          "name": "mints",
+          "type": "[MintSpend;8]"
+        }
+      ]
+    },
+    {
+      "name": "LogAnchor",
+      "discriminator": [
+        10,
+        198,
+        197,
+        33,
+        121,
+        40,
+        140,
+        253
+      ],
+      "space": 9464,
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "total",
+          "type": "u64"
+        },
+        {
+          "name": "nextIndex",
+          "type": "u16"
+        },
+        {
+          "name": "bump",
+          "type": "u8"
+        },
+        {
+          "name": "entries",
+          "type": "[LogEntry;168]"
+        }
+      ]
+    },
+    {
+      "name": "AttestationRecord",
+      "discriminator": [
+        33,
+        137,
+        13,
+        193,
+        39,
+        232,
+        216,
+        63
+      ],
+      "space": 168,
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "codeHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "quoteSha256",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "issuedAt",
+          "type": "i64"
+        },
+        {
+          "name": "expiresAt",
+          "type": "i64"
+        },
+        {
+          "name": "seq",
+          "type": "u64"
+        },
+        {
+          "name": "bump",
+          "type": "u8"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "Policy",
+      "fields": [
+        {
+          "name": "mints",
+          "type": "[MintLimit;8]"
+        },
+        {
+          "name": "destinations",
+          "type": "[Destination;32]"
+        },
+        {
+          "name": "programs",
+          "type": "[ProgramRule;8]"
+        },
+        {
+          "name": "routes",
+          "type": "[RouteTemplate;8]"
+        },
+        {
+          "name": "cooldownSecs",
+          "type": "u32"
+        },
+        {
+          "name": "maxActionsPerHour",
+          "type": "u16"
+        },
+        {
+          "name": "hoursStart",
+          "type": "u8"
+        },
+        {
+          "name": "hoursEnd",
+          "type": "u8"
+        },
+        {
+          "name": "reduceOnlyOnFreeze",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "MintLimit",
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "perTxMax",
+          "type": "u64"
+        },
+        {
+          "name": "windowCap",
+          "type": "u64"
+        },
+        {
+          "name": "approvalThreshold",
+          "type": "u64"
+        },
+        {
+          "name": "used",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "Destination",
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "used",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "ProgramRule",
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "discriminator",
+          "type": "[u8;8]"
+        },
+        {
+          "name": "maxOutflow",
+          "type": "u64"
+        },
+        {
+          "name": "used",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "RouteTemplate",
+      "fields": [
+        {
+          "name": "metasHash",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "routeId",
+          "type": "u16"
+        },
+        {
+          "name": "maxSlippageBps",
+          "type": "u16"
+        },
+        {
+          "name": "used",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "AttestationPolicy",
+      "fields": [
+        {
+          "name": "mode",
+          "type": "u8"
+        },
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "maxAgeSecs",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "MintSpend",
+      "fields": [
+        {
+          "name": "publicKey",
+          "type": "publicKey"
+        },
+        {
+          "name": "buckets",
+          "type": "[Bucket;24]"
+        },
+        {
+          "name": "used",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "Bucket",
+      "fields": [
+        {
+          "name": "start",
+          "type": "i64"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "LogEntry",
+      "fields": [
+        {
+          "name": "root",
+          "type": "[u8;32]"
+        },
+        {
+          "name": "eventCount",
+          "type": "u64"
+        },
+        {
+          "name": "firstSeq",
+          "type": "u64"
+        },
+        {
+          "name": "lastSeq",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "errors": [
+    {
+      "code": 1,
+      "name": "InvalidInstruction",
+      "msg": "InvalidInstruction"
+    },
+    {
+      "code": 2,
+      "name": "InvalidAccountData",
+      "msg": "InvalidAccountData"
+    },
+    {
+      "code": 3,
+      "name": "InvalidPda",
+      "msg": "InvalidPda"
+    },
+    {
+      "code": 4,
+      "name": "Unauthorized",
+      "msg": "Unauthorized"
+    },
+    {
+      "code": 5,
+      "name": "OwnerMismatch",
+      "msg": "OwnerMismatch"
+    },
+    {
+      "code": 6,
+      "name": "AgentMismatch",
+      "msg": "AgentMismatch"
+    },
+    {
+      "code": 7,
+      "name": "MandateFrozen",
+      "msg": "MandateFrozen"
+    },
+    {
+      "code": 8,
+      "name": "MandateExpired",
+      "msg": "MandateExpired"
+    },
+    {
+      "code": 9,
+      "name": "MandateClosed",
+      "msg": "MandateClosed"
+    },
+    {
+      "code": 10,
+      "name": "PolicyVersionMismatch",
+      "msg": "PolicyVersionMismatch"
+    },
+    {
+      "code": 11,
+      "name": "AttestationMissing",
+      "msg": "AttestationMissing"
+    },
+    {
+      "code": 12,
+      "name": "AttestationExpired",
+      "msg": "AttestationExpired"
+    },
+    {
+      "code": 13,
+      "name": "AttestationCodeMismatch",
+      "msg": "AttestationCodeMismatch"
+    },
+    {
+      "code": 14,
+      "name": "AttestationModeUnsupported",
+      "msg": "AttestationModeUnsupported"
+    },
+    {
+      "code": 15,
+      "name": "MintNotAllowed",
+      "msg": "MintNotAllowed"
+    },
+    {
+      "code": 16,
+      "name": "DestNotAllowed",
+      "msg": "DestNotAllowed"
+    },
+    {
+      "code": 17,
+      "name": "ProgramNotAllowed",
+      "msg": "ProgramNotAllowed"
+    },
+    {
+      "code": 18,
+      "name": "RouteNotAllowed",
+      "msg": "RouteNotAllowed"
+    },
+    {
+      "code": 19,
+      "name": "MetasHashMismatch",
+      "msg": "MetasHashMismatch"
+    },
+    {
+      "code": 20,
+      "name": "PerTxMax",
+      "msg": "PerTxMax"
+    },
+    {
+      "code": 21,
+      "name": "WindowCap",
+      "msg": "WindowCap"
+    },
+    {
+      "code": 22,
+      "name": "ApprovalRequired",
+      "msg": "ApprovalRequired"
+    },
+    {
+      "code": 23,
+      "name": "Cooldown",
+      "msg": "Cooldown"
+    },
+    {
+      "code": 24,
+      "name": "OutsideHours",
+      "msg": "OutsideHours"
+    },
+    {
+      "code": 25,
+      "name": "IntentSeqNotMonotonic",
+      "msg": "IntentSeqNotMonotonic"
+    },
+    {
+      "code": 26,
+      "name": "InsufficientVault",
+      "msg": "InsufficientVault"
+    },
+    {
+      "code": 27,
+      "name": "BelowRentMinimum",
+      "msg": "BelowRentMinimum"
+    },
+    {
+      "code": 28,
+      "name": "MathOverflow",
+      "msg": "MathOverflow"
+    },
+    {
+      "code": 29,
+      "name": "InvalidAmount",
+      "msg": "InvalidAmount"
+    },
+    {
+      "code": 30,
+      "name": "ReduceOnlyViolation",
+      "msg": "ReduceOnlyViolation"
+    },
+    {
+      "code": 31,
+      "name": "TimelockNotElapsed",
+      "msg": "TimelockNotElapsed"
+    },
+    {
+      "code": 32,
+      "name": "MigrationNotEnabled",
+      "msg": "MigrationNotEnabled"
+    },
+    {
+      "code": 33,
+      "name": "SlotCapacity",
+      "msg": "SlotCapacity"
+    },
+    {
+      "code": 34,
+      "name": "DuplicateEntry",
+      "msg": "DuplicateEntry"
+    },
+    {
+      "code": 35,
+      "name": "InvalidConfig",
+      "msg": "InvalidConfig"
+    },
+    {
+      "code": 36,
+      "name": "ActionRateLimit",
+      "msg": "ActionRateLimit"
+    },
+    {
+      "code": 37,
+      "name": "VaultInCpiForbidden",
+      "msg": "VaultInCpiForbidden"
+    },
+    {
+      "code": 38,
+      "name": "CpiAccountInvalid",
+      "msg": "CpiAccountInvalid"
+    },
+    {
+      "code": 39,
+      "name": "LogNotMonotonic",
+      "msg": "LogNotMonotonic"
+    },
+    {
+      "code": 40,
+      "name": "WrongMint",
+      "msg": "WrongMint"
+    },
+    {
+      "code": 41,
+      "name": "AccountNotWritable",
+      "msg": "AccountNotWritable"
+    },
+    {
+      "code": 42,
+      "name": "AttestationSignerNotRegistrar",
+      "msg": "AttestationSignerNotRegistrar"
+    },
+    {
+      "code": 43,
+      "name": "UnsupportedMint",
+      "msg": "UnsupportedMint"
+    },
+    {
+      "code": 44,
+      "name": "GuardianNotAuthorized",
+      "msg": "GuardianNotAuthorized"
+    },
+    {
+      "code": 45,
+      "name": "NotSigner",
+      "msg": "NotSigner"
+    },
+    {
+      "code": 46,
+      "name": "NotFound",
+      "msg": "NotFound"
+    }
+  ],
+  "constants": {
+    "BUCKETS": 24,
+    "LOG_RING": 168,
+    "MAX_MINTS": 8,
+    "MAX_DESTS": 32,
+    "MAX_PROGRAMS": 8,
+    "MAX_ROUTES": 8,
+    "MAX_GUARDIANS": 3,
+    "MAX_CPI_DATA": 24,
+    "MAX_CPI_ACCOUNTS": 16,
+    "NO_ROUTE": 65535,
+    "STATUS": {
+      "Active": 0,
+      "Frozen": 1,
+      "Closed": 2
+    },
+    "KIND": {
+      "Transfer": 0,
+      "ReduceOnly": 1
+    },
+    "ATTESTATION_MODE": {
+      "Registrar": 1,
+      "SasReserved": 2
+    }
+  }
+}

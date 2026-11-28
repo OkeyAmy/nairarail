@@ -1,0 +1,11 @@
+{
+  "name": "nairarail-chaind",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dependencies for backend/chain/chaind.mjs (devnet only)",
+  "type": "module",
+  "dependencies": {
+    "@solana/web3.js": "^1.99.0",
+    "bs58": "^4.0.1"
+  }
+}

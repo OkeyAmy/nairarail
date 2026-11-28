@@ -1,0 +1,22 @@
+# NairaRail public edge.
+# Caddy obtains and renews the TLS certificate automatically.
+# DNS: point nairarail.okeyamy.xyz at this host (A/AAAA, or CNAME if proxied).
+
+nairarail.okeyamy.xyz {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# The API serves the web app, /app, /link, /r, /v1 and /health.
+	reverse_proxy api:8790
+
+	log {
+		output stdout
+		format console
+	}
+}

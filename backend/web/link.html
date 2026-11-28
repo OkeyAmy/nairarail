@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>NairaRail — link your wallet</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0b0f0d;
+    --card: #121a16;
+    --line: #233129;
+    --text: #f3f7f4;
+    --muted: #9fb0a6;
+    --accent: #14f195;
+    --accent-ink: #08130d;
+    --error: #ff8a80;
+    --ok: #7df3b5;
+    --radius: 16px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8f6;
+      --card: #ffffff;
+      --line: #dfe7e1;
+      --text: #101713;
+      --muted: #5c6b62;
+      --accent: #0a7a4a;
+      --accent-ink: #ffffff;
+      --error: #b3261e;
+      --ok: #0a7a4a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    width: 100%;
+    max-width: 30rem;
+    margin: 0 auto;
+    padding: max(1.25rem, env(safe-area-inset-top)) 1rem
+             max(2rem, env(safe-area-inset-bottom));
+  }
+  .brand {
+    margin: 0 0 1.25rem;
+    font-size: .8rem;
+    font-weight: 700;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1 { font-size: 1.65rem; line-height: 1.15; margin: 0 0 .4rem; }
+  h2 { font-size: 1rem; margin: 0 0 .75rem; }
+  .lede { margin: 0 0 1.5rem; color: var(--muted); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1.1rem;
+    margin: 0 0 .9rem;
+  }
+  .label {
+    margin: 0 0 .2rem;
+    font-size: .72rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .code {
+    margin: 0;
+    font: 700 1.7rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: .14em;
+    word-break: break-all;
+  }
+  .muted { color: var(--muted); font-size: .88rem; margin: .4rem 0 0; }
+  .providers { display: grid; gap: .55rem; }
+  button, .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    padding: .8rem 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button.primary, .button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  button:disabled { opacity: .55; cursor: progress; }
+  button:focus-visible, .button:focus-visible, a:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent);
+    outline-offset: 2px;
+  }
+  a { color: var(--accent); }
+  .wallet {
+    margin: .9rem 0 0;
+    font: 600 .9rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    word-break: break-all;
+  }
+  .status {
+    min-height: 1.4rem;
+    margin: 1rem 0 0;
+    font-size: .92rem;
+    color: var(--muted);
+  }
+  .status.error { color: var(--error); }
+  .status.ok { color: var(--ok); }
+  .foot {
+    margin: 1.5rem 0 0;
+    font-size: .78rem;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">NairaRail</p>
+  <h1>Link your wallet</h1>
+  <p class="lede">One signature connects this Telegram chat to a Solana wallet. No transaction, no fee.</p>
+
+  <section class="card" aria-labelledby="code-label">
+    <p class="label" id="code-label">Link code</p>
+    <p class="code" id="code">—</p>
+    <p class="muted">Single use · expires in 10 minutes.</p>
+  </section>
+
+  <section class="card" id="step-connect">
+    <h2>Connect and sign</h2>
+    <div class="providers" id="providers" aria-live="polite"></div>
+    <p class="wallet" id="wallet-line" hidden>Connected: <span id="wallet">—</span></p>
+    <button class="primary" id="sign" type="button" hidden>Sign to link</button>
+    <p class="muted" id="hint">
+      No wallet? Install
+      <a href="https://phantom.app/download" rel="noopener noreferrer">Phantom</a>
+      or
+      <a href="https://solflare.com/download" rel="noopener noreferrer">Solflare</a>,
+      then reopen this page in that wallet's browser.
+    </p>
+  </section>
+
+  <section class="card" id="step-done" hidden>
+    <h2>Wallet linked</h2>
+    <p id="done-text" class="wallet"></p>
+    <p class="muted" id="done-note">Return to the chat and send /status to confirm.</p>
+    <a class="button primary" id="return" href="https://t.me/">Return to Telegram</a>
+  </section>
+
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <p class="foot">Devnet / test funds. This page never sees your private key and never sends a transaction.</p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var API_BASE = __API_BASE_JSON__;
+  var CODE = String(__CODE_JSON__ || "").toUpperCase();
+  var BOT_USERNAME = __BOT_USERNAME_JSON__;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $("status");
+  var stepConnect = $("step-connect");
+  var stepDone = $("step-done");
+  var providersEl = $("providers");
+  var walletLine = $("wallet-line");
+  var walletEl = $("wallet");
+  var signBtn = $("sign");
+  var hintEl = $("hint");
+  var returnEl = $("return");
+
+  var activeProvider = null;
+  var activeName = "";
+  var activeWallet = "";
+  var busy = false;
+
+  var MESSAGES = {
+    NOT_FOUND: "This link code is not valid. Ask the bot for a new one with /link.",
+    CODE_EXPIRED: "This link code has expired. Ask the bot for a new one with /link.",
+    CODE_USED: "This link code was already used. Ask the bot for a new one with /link.",
+    BAD_SIGNATURE: "That signature does not match the wallet. Nothing was linked. Try again.",
+    WALLET_MISMATCH: "The signed message does not match this wallet. Nothing was linked.",
+    VALIDATION: "That request was incomplete. Nothing was linked. Ask the bot for a new code.",
+    AUTH: "This page is not allowed to link wallets.",
+    NOT_CONFIGURED: "Wallet linking is not configured on this server.",
+    UNAVAILABLE: "The link service is busy. Nothing was linked. Try again.",
+    CHAIN_UNAVAILABLE: "The server is unavailable. Nothing was linked. Try again."
+  };
+
+  function apiUrl(path) {
+    if (!API_BASE) return path;
+    try {
+      var configured = new URL(API_BASE);
+      if (configured.origin === window.location.origin) return path;
+      // The usual dev defaults are a loopback URL; prefer the page's own origin.
+      if (configured.hostname === "127.0.0.1" || configured.hostname === "localhost") {
+        return path;
+      }
+      return API_BASE.replace(/\/+$/, "") + path;
+    } catch (_) {
+      return path;
+    }
+  }
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text || "";
+    statusEl.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function fail(code, fallback) {
+    setStatus(MESSAGES[code] || fallback || "Something went wrong. Nothing was linked.", "error");
+  }
+
+  function readError(response, data) {
+    if (data && data.code) return { code: data.code, message: data.message };
+    return { code: "HTTP_" + response.status, message: "Request failed." };
+  }
+
+  function request(path, options) {
+    return fetch(apiUrl(path), options).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (data) {
+        if (!response.ok || data.ok === false) {
+          var error = readError(response, data);
+          var wrapped = new Error(error.message || "Request failed.");
+          wrapped.code = error.code;
+          throw wrapped;
+        }
+        return data;
+      });
+    });
+  }
+
+  function getStatus() {
+    return request("/v1/link/status?code=" + encodeURIComponent(CODE), {
+      method: "GET",
+      headers: { "Accept": "application/json" }
+    });
+  }
+
+  function postVerify(body) {
+    return request("/v1/link/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(body)
+    });
+  }
+
+  function shortWallet(wallet) {
+    return wallet.length > 12
+      ? wallet.slice(0, 4) + "…" + wallet.slice(-4)
+      : wallet;
+  }
+
+  function showLinked(wallet, alreadyLinked) {
+    stepConnect.hidden = true;
+    stepDone.hidden = false;
+    $("done-text").textContent = shortWallet(wallet);
+    $("done-text").title = wallet;
+    $("done-note").textContent = alreadyLinked
+      ? "This chat already has a linked wallet."
+      : "This code has now been used. Return to the chat to continue.";
+    setStatus(alreadyLinked ? "This chat is already linked." : "Wallet linked.", "ok");
+  }
+
+  function showReturnButton() {
+    if (BOT_USERNAME) {
+      returnEl.href = "https://t.me/" + encodeURIComponent(BOT_USERNAME);
+      returnEl.target = "_blank";
+      returnEl.rel = "noopener noreferrer";
+    } else {
+      returnEl.removeAttribute("href");
+      returnEl.textContent = "Return to Telegram";
+    }
+  }
+
+  function providerList() {
+    var found = [];
+    var seen = [];
+    function add(name, provider) {
+      if (!provider || typeof provider.signMessage !== "function") return;
+      if (seen.indexOf(provider) !== -1) return;
+      seen.push(provider);
+      found.push({ name: name, provider: provider });
+    }
+    if (window.phantom && window.phantom.solana) add("Phantom", window.phantom.solana);
+    if (window.solflare) add("Solflare", window.solflare);
+    if (window.solana) {
+      var name = window.solana.isPhantom ? "Phantom"
+        : (window.solana.isSolflare ? "Solflare" : "Browser wallet");
+      add(name, window.solana);
+    }
+    return found;
+  }
+
+  function connect(entry) {
+    if (busy) return;
+    busy = true;
+    setStatus("Connecting to " + entry.name + "…");
+    entry.provider.connect().then(function () {
+      var publicKey = entry.provider.publicKey;
+      if (!publicKey) throw new Error("The wallet did not share an address.");
+      activeProvider = entry.provider;
+      activeName = entry.name;
+      activeWallet = publicKey.toString();
+      walletEl.textContent = shortWallet(activeWallet);
+      walletEl.title = activeWallet;
+      walletLine.hidden = false;
+      signBtn.hidden = false;
+      hintEl.hidden = true;
+      setStatus("Connected with " + activeName + ". Sign the message to finish.");
+    }).catch(function (error) {
+      if (error && error.message === "The wallet did not share an address.") {
+        fail("", error.message);
+      } else {
+        fail("", "Connection was cancelled. Nothing was linked.");
+      }
+    }).then(function () {
+      busy = false;
+    });
+  }
+
+  function renderProviders() {
+    var providers = providerList();
+    providersEl.textContent = "";
+    if (!providers.length) {
+      var empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No Solana wallet detected in this browser.";
+      providersEl.appendChild(empty);
+      hintEl.hidden = false;
+      return;
+    }
+    hintEl.hidden = providers.length > 0;
+    providers.forEach(function (entry) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Connect " + entry.name;
+      button.addEventListener("click", function () { connect(entry); });
+      providersEl.appendChild(button);
+    });
+  }
+
+  function bytesToBase64(bytes) {
+    var binary = "";
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return window.btoa(binary);
+  }
+
+  function signatureBytes(result) {
+    var value = result && result.signature ? result.signature : result;
+    if (!value) return null;
+    if (value instanceof Uint8Array) return value;
+    if (Array.isArray(value)) return Uint8Array.from(value);
+    if (value && typeof value.length === "number") return Uint8Array.from(value);
+    return null;
+  }
+
+  function signAndLink() {
+    if (busy || !activeProvider || !activeWallet) return;
+    busy = true;
+    signBtn.disabled = true;
+
+    var issued = new Date().toISOString();
+    var message = "NairaRail link\nCode: " + CODE +
+      "\nWallet: " + activeWallet +
+      "\nIssued: " + issued;
+    var payload = new TextEncoder().encode(message);
+
+    setStatus("Waiting for the wallet signature…");
+
+    Promise.resolve()
+      .then(function () { return activeProvider.signMessage(payload, "utf8"); })
+      .then(function (result) {
+        var signature = signatureBytes(result);
+        if (!signature || signature.length === 0) {
+          throw new Error("The wallet returned no signature.");
+        }
+        return postVerify({
+          code: CODE,
+          wallet: activeWallet,
+          message: message,
+          signature: bytesToBase64(signature)
+        });
+      })
+      .then(function (data) {
+        showLinked(data.wallet || activeWallet, false);
+      })
+      .catch(function (error) {
+        if (error && error.code) {
+          fail(error.code, error.message);
+        } else if (error && error.message === "The wallet returned no signature.") {
+          fail("", "The wallet returned no signature. Nothing was linked.");
+        } else {
+          fail("", "Signing was cancelled. Nothing was linked.");
+        }
+      })
+      .then(function () {
+        busy = false;
+        signBtn.disabled = false;
+      });
+  }
+
+  function start() {
+    $("code").textContent = CODE || "—";
+    showReturnButton();
+    if (!CODE) {
+      fail("NOT_FOUND", "Open the link the Telegram bot sent you.");
+      providersEl.textContent = "";
+      return;
+    }
+    renderProviders();
+    getStatus().then(function (data) {
+      if (data.used && data.linked) return showLinked(data.wallet, true);
+      if (data.used) return fail("CODE_USED");
+      if (data.expired) return fail("CODE_EXPIRED");
+      if (data.linked) {
+        setStatus("This chat is already linked to " + shortWallet(data.wallet) +
+          ". Signing with another wallet replaces it.");
+      } else {
+        setStatus("Ready. Choose a wallet.");
+      }
+    }).catch(function (error) {
+      fail(error.code, error.message);
+    });
+  }
+
+  signBtn.addEventListener("click", signAndLink);
+  start();
+})();
+</script>
+</body>
+</html>

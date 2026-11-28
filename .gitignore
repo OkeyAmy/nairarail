@@ -1,0 +1,91 @@
+# ============================================================================
+# Secrets and local environment — the repo is public
+# ============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.seed
+seed.bin
+root.bin
+id_ed25519*
+secrets/
+*-keypair.json
+*keypair*.json
+!**/fixtures/**/*keypair*.json
+
+# ============================================================================
+# Dependencies and caches
+# ============================================================================
+node_modules/
+.pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.next/
+out/
+dist/
+build/
+target/
+coverage/
+*.tsbuildinfo
+
+# ============================================================================
+# Build output that is not source
+# ============================================================================
+*.so
+*.rlib
+*.rmeta
+*.d
+*.o
+*.a
+
+# ============================================================================
+# Local validator ledgers and runtime state
+# ============================================================================
+test-ledger/
+*-ledger/
+ledger/
+.anchor/
+**/test-ledger/
+**/*-ledger/
+platform/var/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+core
+core.*
+*.core
+
+# ============================================================================
+# Local scratch — evidence and recorded runs are NOT ignored
+# ============================================================================
+agents/*/scratch/
+/tmp/
+*.tmp
+*.pid
+*.socket
+*.sock
+
+# ============================================================================
+# OS / editor noise
+# ============================================================================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Notes:
+# - evidence/ text, JSON, JSONL and PNG screenshots are proof and are kept.
+# - demo/recorded-run.html is the offline proof backup and is kept.
+# - agent/decisions.jsonl is the small decision-feed sample, not a secret.
+# - validator ledgers, platform databases, program build output and the
+#   program deploy keypair under target/ are excluded.

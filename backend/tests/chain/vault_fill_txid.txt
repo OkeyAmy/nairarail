@@ -1,0 +1,31 @@
+Vault-mode autonomous fill (devnet, verified)
+=============================================
+
+mode:            vault
+mandate:         3yPe3MWdbwCqAYVMhib7H5Kc54G5jyq5th7Z4wVZoNZy
+agent:           H26vhtKFFhHrg4azsQtAzZ9NGi7h9cRaGRkpQ2RVkWLS
+owner:           eawtR1hhW8tckcnheFUnEtsNehwo5NCiW8N9p8drYgq
+desk:            DxFVATgaJg2LqnGurns5E7wJaghWZjhUAXyeeVYXH72u
+recipient:       8xkLDrX6h6wG8qa6sBS6r3b2aXCZ36aEFnSLfK9JjgNv
+vault_token:     8Ps36wCPTT1jB5Qf5QNnNkEXEnpvNzinD6jzUdwKAU4G
+tracker:         BRU7QP1yFHSJDiHTtzQxVxZKEqaAjFg3xDtJPYJQNQmk
+attestation:     HgnBuQr8RgpGRgzomoSPfu1ghYU519QdFcBm6XMGet2y
+usdc:            100000   (0.1 USDC, vault -> desk)
+cngn:            140000000 (140 cNGN, desk -> recipient)
+signers:         agent + desk (the payer did NOT sign)
+policy_version:  4
+intent_seq:      4
+
+txid:  3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y
+slot:  527227724
+err:   null
+fee:   10000 lamports
+memo:  {"v":1,"kind":"usdc-cngn-fill","mode":"vault","mandate":"3yPe3MWdbwCqAYVMhib7H5Kc54G5jyq5th7Z4wVZoNZy","agent":"H26vhtKFFhHrg4azsQtAzZ9NGi7h9cRaGRkpQ2RVkWLS","owner":"eawtR1hhW8tckcnheFUnEtsNehwo5NCiW8N9p8drYgq","desk":"DxFVATgaJg2LqnGurns5E7wJaghWZjhUAXyeeVYXH72u","recipient":"8xkLDrX6h6wG8qa6sBS6r3b2aXCZ36aEFnSLfK9JjgNv","usdc":"100000","cngn":"140000000","decimals":6,"nonce":"q_vault_e2e_421009","ts":"2026-11-28T12:29:03.958Z"}
+
+explorer: https://explorer.solana.com/tx/3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y?cluster=devnet
+
+Reproduced by:
+  NR_E2E=1 python3 -m pytest backend/tests/chain/test_e2e_vault_fill.py -q -s
+
+Earlier verified run (same code path, earlier commit of the helper):
+  2ZDpeW3cbZRF4sZ62tkJ3xehhzHgwiCzrvHQfJYFoDbQQFkbwrvjGA4XbgTrx4aB4r6qDDLSy1nK8Pyce46Lc117 (slot 527226518, intent_seq 3)

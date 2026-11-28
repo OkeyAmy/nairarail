@@ -1,0 +1,40 @@
+# NairaRail API image (also runs the worker and the Telegram bot).
+#
+# Build context is the repository root:
+#   docker build -f deploy/Dockerfile.api .
+
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+RUN adduser --disabled-password --gecos "" --uid 10001 nairarail
+
+COPY backend/requirements.txt /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+
+# Runtime code. Tests and local SQLite state are not needed in the image.
+COPY backend /app/backend
+RUN rm -rf /app/backend/var /app/backend/chain/node_modules \
+    && find /app/backend -type d -name __pycache__ -prune -exec rm -rf {} + \
+    && mkdir -p /data \
+    && chown -R nairarail:nairarail /app /data
+
+USER nairarail
+
+ENV NR_DB=/data/nairarail.db \
+    NR_API_HOST=0.0.0.0 \
+    NR_API_PORT=8790 \
+    NR_LOG_LEVEL=INFO
+
+EXPOSE 8790
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=3).status == 200 else 1)"
+
+CMD ["uvicorn", "backend.server:app", "--host", "0.0.0.0", "--port", "8790", "--proxy-headers"]

@@ -1,0 +1,36 @@
+# NairaRail chain adapter image — Node 22, devnet only.
+#
+# Build context is the repository root:
+#   docker build -f deploy/Dockerfile.chain .
+#
+# The desk keypair is mounted read-only at /keys/desk.json by compose. It is
+# never baked into the image.
+
+FROM node:22-slim AS runtime
+
+ENV NODE_ENV=production \
+    NR_CHAIN_HOST=0.0.0.0 \
+    NR_CHAIN_PORT=8791
+
+WORKDIR /app
+
+# Install @solana/web3.js and bs58 once, at /app/node_modules. Node resolves
+# them from /app/backend/chain via the normal parent-directory lookup.
+COPY deploy/chain-package.json /app/package.json
+RUN npm install --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
+
+COPY backend/chain /app/backend/chain
+# Never reuse host node_modules copied by a broad context, and make the
+# dependency location explicit for both requireFromHere() and the fallback path.
+RUN rm -rf /app/backend/chain/node_modules \
+    && mkdir -p /app/backend/chain/node_modules \
+    && ln -sfn /app/node_modules/@solana/web3.js /app/backend/chain/node_modules/@solana/web3.js \
+    && ln -sfn /app/node_modules/bs58 /app/backend/chain/node_modules/bs58 \
+    && chown -R node:node /app
+
+USER node
+
+EXPOSE 8791
+
+CMD ["node", "backend/chain/chaind.mjs"]
