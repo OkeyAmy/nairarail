@@ -144,6 +144,15 @@ class FakeApi:
         self.link_seq = 0
         self.approve_supported = True
         self.approve_error: ApiError | None = None
+        self.chat_response: dict[str, Any] = {
+            "ok": True,
+            "conversation_id": "conv_1",
+            "reply": "Ask me to quote a payout, set rules, pause or resume.",
+            "action": None,
+            "model": "fake-model",
+        }
+        self.rule_paused = False
+        self.rule_seq = 0
         self.desk = {
             "usdc": 1_000_000_000,
             "cngn": 100_000_000_000_000,
@@ -381,6 +390,70 @@ class FakeApi:
         self.auth_calls.append(("get_rules", telegram_user_id, payer))
         self._raise("get_rules")
         return [dict(rule) for rule in self.rules]
+
+    def chat(
+        self,
+        payer: str,
+        message: str,
+        *,
+        conversation_id: str | None = None,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        self.calls.append(("chat", payer, message, conversation_id))
+        self.auth_calls.append(("chat", telegram_user_id, payer))
+        self._raise("chat")
+        payload = dict(self.chat_response)
+        payload.setdefault("ok", True)
+        if not payload.get("conversation_id"):
+            payload["conversation_id"] = conversation_id or "conv_1"
+        return payload
+
+    def create_rule(
+        self,
+        payer: str,
+        proposal: Mapping[str, Any],
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        self.calls.append(("create_rule", payer, dict(proposal)))
+        self.auth_calls.append(("create_rule", telegram_user_id, payer))
+        self._raise("create_rule")
+        self.rule_seq += 1
+        rule = {
+            "id": f"rule_{self.rule_seq + 10}",
+            "payer": payer,
+            "per_payout_cap_usdc": int(proposal.get("per_payout_cap_usdc") or 0),
+            "weekly_cap_usdc": int(proposal.get("weekly_cap_usdc") or 0),
+            "min_rate_micro": int(proposal.get("min_rate_micro") or 0),
+            "approval_threshold_usdc": int(
+                proposal.get("approval_threshold_usdc") or 0
+            ),
+            "payee_allowlist": list(proposal.get("payee_allowlist") or []),
+            "expires_at": proposal.get("expires_at"),
+            "version": self.rule_seq,
+            "signature": None,
+            "created_at": "2026-11-28T09:00:00Z",
+            "active": True,
+        }
+        self.rules.append(rule)
+        return dict(rule)
+
+    def set_rule_active(
+        self,
+        payer: str,
+        *,
+        paused: bool,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        self.calls.append(("set_rule_active", payer, bool(paused)))
+        self.auth_calls.append(("set_rule_active", telegram_user_id, payer))
+        self._raise("set_rule_active")
+        self.rule_paused = bool(paused)
+        return {
+            "ok": True,
+            "active": not bool(paused),
+            "paused": bool(paused),
+        }
 
     def approve_payout(
         self,

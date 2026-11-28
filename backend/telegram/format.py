@@ -252,6 +252,43 @@ def connect_required_keyboard() -> dict[str, Any]:
     }
 
 
+def agent_quote_keyboard(token: str) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {
+                    "text": "Confirm & quote",
+                    "callback_data": f"agent:quote:{token}",
+                },
+                {"text": "Cancel", "callback_data": f"agent:cancel:{token}"},
+            ]
+        ]
+    }
+
+
+def agent_rules_keyboard(token: str) -> dict[str, Any]:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Confirm rules", "callback_data": f"agent:rules:{token}"},
+                {"text": "Cancel", "callback_data": f"agent:cancel:{token}"},
+            ]
+        ]
+    }
+
+
+def agent_pause_keyboard(token: str, *, paused: bool) -> dict[str, Any]:
+    label = "Confirm pause" if paused else "Confirm resume"
+    return {
+        "inline_keyboard": [
+            [
+                {"text": label, "callback_data": f"agent:pause:{token}"},
+                {"text": "Cancel", "callback_data": f"agent:cancel:{token}"},
+            ]
+        ]
+    }
+
+
 def settings_keyboard(*, notifications: bool, linked: bool) -> dict[str, Any]:
     rows: list[list[dict[str, str]]] = [
         [
@@ -287,6 +324,7 @@ def welcome_text(*, linked: str | None = None) -> str:
             f"Linked wallet: {short_wallet(linked)}\n\n"
             "Try:\n"
             "/menu — everything in one place\n"
+            "/agent — ask in your own words\n"
             "/rate — today's desk rate\n"
             "/pay 5.00 Ada — get a firm quote\n"
             "/payday — quote everyone you paid last time\n"
@@ -302,6 +340,7 @@ def welcome_text(*, linked: str | None = None) -> str:
         "/connect — open the wallet link in your browser and sign\n\n"
         "Then:\n"
         "/menu — every action as a button\n"
+        "/agent — ask in your own words\n"
         "/rate — today's desk rate\n"
         "/pay 5.00 Ada — get a firm quote\n"
         "/help — all commands\n\n"
@@ -330,6 +369,10 @@ def help_text() -> str:
         "/receipt — link to the last receipt\n"
         "/receipts — last five receipts\n"
         "/approve <payout_id> — release a held payout when the API allows it\n\n"
+        "Assistant\n"
+        "/agent [message] — ask in your own words; or just send text\n"
+        "The assistant can quote, propose rules, pause or resume. It confirms "
+        "every money action and never moves money on its own.\n\n"
         "Other\n"
         "/start — welcome and link instructions\n"
         "/help — this list\n\n"
@@ -338,6 +381,198 @@ def help_text() -> str:
         "If anything fails, nothing moves.\n\n"
         "Devnet only. No keys are stored by this bot."
     )
+
+
+def agent_usage_text() -> str:
+    return (
+        "Ask NairaRail\n\n"
+        "/agent <message> — or just send a message here\n"
+        "Try:\n"
+        "• What is the rate?\n"
+        "• Pay Ada 0.1\nThe assistant can read your rate, rules and saved "
+        "payees. It cannot name a new destination and never moves money: a "
+        "quote, rule, pause or resume is shown with a confirmation button.\n\n"
+        "A wallet must be linked with /connect first."
+    )
+
+
+def agent_needs_link_text() -> str:
+    return (
+        "Link a wallet before chatting.\n"
+        "Code: AUTH\n"
+        "Run /connect and sign the message in the web page. Typing an address "
+        "is not enough.\n"
+        "/help lists every command.\n\n"
+        "No money moved."
+    )
+
+
+def agent_reply_text(reply: str) -> str:
+    return str(reply or "The assistant did not return a reply.")
+
+
+def agent_unavailable_text(code: str | None = None, message: str | None = None) -> str:
+    resolved = str(code or "MODEL_UNAVAILABLE")
+    lines = ["Assistant unavailable.", f"Code: {resolved}"]
+    if resolved == "MODEL_UNAVAILABLE":
+        lines.append(
+            "The model is unavailable or out of quota, so no answer and no "
+            "action was invented."
+        )
+    else:
+        lines.append(str(message or "The assistant did not answer."))
+    lines.extend(["", "No money moved."])
+    return "\n".join(lines)
+
+
+def agent_bad_action_text() -> str:
+    return (
+        "The assistant's proposal was incomplete.\n"
+        "Code: VALIDATION\n"
+        "It did not contain a payee, an amount or a usable rule, so nothing "
+        "was created.\n\n"
+        "No money moved."
+    )
+
+
+def agent_rules_incomplete_text() -> str:
+    return (
+        "The proposed rule is incomplete.\n"
+        "Code: VALIDATION\n"
+        "Both a per-payout cap and a weekly cap are needed. The assistant only "
+        "uses numbers you stated; it will not fill in a default.\n"
+        "Set the missing cap in /rules or the web app.\n\n"
+        "No money moved."
+    )
+
+
+def agent_rules_order_text() -> str:
+    return (
+        "The proposed rule is not valid.\n"
+        "Code: VALIDATION\n"
+        "The per-payout cap cannot exceed the weekly cap.\n\n"
+        "No money moved."
+    )
+
+
+def agent_cancelled_text() -> str:
+    return "Cancelled.\nCode: CANCELLED\nNo money moved."
+
+
+def agent_quote_proposal_text(
+    reply: str, *, payee_name: str, amount_in_usdc: int
+) -> str:
+    lines: list[str] = []
+    if reply:
+        lines.extend([reply, ""])
+    lines.extend(
+        [
+            f"Quote {format_usdc(amount_in_usdc)} to {payee_name}?",
+            "Tap Confirm & quote for a firm rate. The quote still needs a "
+            "second Confirm before any payout.",
+            "",
+            "No money moved yet.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def agent_rules_proposal_text(reply: str, proposal: Mapping[str, Any]) -> str:
+    lines: list[str] = []
+    if reply:
+        lines.extend([reply, ""])
+    per = int(proposal.get("per_payout_cap_usdc") or 0)
+    weekly = int(proposal.get("weekly_cap_usdc") or 0)
+    min_rate = int(proposal.get("min_rate_micro") or 0)
+    approval = int(proposal.get("approval_threshold_usdc") or 0)
+    expires = parse_epoch(proposal.get("expires_at"))
+    lines.extend(
+        [
+            "Proposed limits",
+            f"Per payout: {format_usdc(per)}",
+            f"Per week: {format_usdc(weekly)}",
+            f"Minimum rate: {format_rate(min_rate) if min_rate else 'none'}",
+            f"Ask me above: {format_usdc(approval) if approval else 'never'}",
+            f"Expires: {_date(expires) if expires is not None else 'never'}",
+            "",
+            "Tap Confirm rules to save these numbers. Nothing is saved until "
+            "you confirm.",
+            "",
+            "No money moved.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def agent_rules_saved_text(
+    rule: Mapping[str, Any], *, wallet: str | None = None
+) -> str:
+    return "Rules saved.\n\n" + rules_text(rule, wallet=wallet)
+
+
+def agent_rules_failed_text(code: str, message: str | None = None) -> str:
+    reason = ERROR_REASONS.get(code) or (message or "The rule was not saved.")
+    return (
+        "Rules were not saved.\n"
+        f"Code: {code}\n"
+        f"{reason}\n\n"
+        "No money moved."
+    )
+
+
+def agent_pause_proposal_text(reply: str, *, paused: bool) -> str:
+    lines: list[str] = []
+    if reply:
+        lines.extend([reply, ""])
+    if paused:
+        lines.extend(
+            [
+                "Pause payouts?",
+                "New quotes and scheduled payouts will be blocked until you "
+                "resume.",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "Resume payouts?",
+                "The rules API will allow payouts again, inside your caps.",
+            ]
+        )
+    lines.extend(["", "Tap confirm to apply. Nothing changes until then.", "", "No money moved."])
+    return "\n".join(lines)
+
+
+def agent_rule_state_text(
+    paused: bool, result: Mapping[str, Any] | None = None
+) -> str:
+    lines = ["Paused." if paused else "Resumed."]
+    lines.append(
+        "New quotes and scheduled payouts are blocked."
+        if paused
+        else "Payouts may continue inside your saved caps."
+    )
+    if isinstance(result, Mapping):
+        active = result.get("active")
+        if active is not None:
+            lines.append(f"Rule active: {'yes' if active else 'no'}")
+    lines.extend(["", "No payout was moved by this chat."])
+    return "\n".join(lines)
+
+
+def agent_pause_failed_text(code: str, message: str | None = None) -> str:
+    lines = ["The rules API did not change the pause state.", f"Code: {code}"]
+    if code == "RULES_UNAVAILABLE":
+        lines.append(
+            "This build has no pause/resume endpoint on the rules API. Use "
+            "/pause for this chat or the web app."
+        )
+    else:
+        lines.append(
+            ERROR_REASONS.get(code) or str(message or "The request failed.")
+        )
+    lines.extend(["", "No money moved."])
+    return "\n".join(lines)
 
 
 def link_invalid_text(value: str) -> str:
@@ -863,6 +1098,7 @@ def menu_text(*, linked: str | None = None) -> str:
             "Receipts — the last five receipts",
             "Rules — caps and allowlist",
             "Settings — wallet, limits, notifications, language",
+            "Ask the assistant — quote, propose rules, pause or resume",
             "Help — every command",
             "",
             "Nothing moves until you confirm a quote.",

@@ -141,6 +141,21 @@ def create_app(
                 reason=str(exc)[:300],
             )
 
+    if not getattr(app.state, "chat_mounted", False):
+        try:
+            from .chat import install as install_chat  # type: ignore[import-not-found]
+
+            install_chat(app)
+            app.state.chat_mounted = True
+        except Exception as exc:  # noqa: BLE001 - optional surface
+            log_event(
+                _log,
+                "chat.mount_failed",
+                level=30,
+                error=type(exc).__name__,
+                reason=str(exc)[:300],
+            )
+
     if getattr(app.state, "degraded_api", False) and not getattr(
         app.state, "degraded_routes", False
     ):

@@ -25,6 +25,7 @@ BOT_COMMANDS: tuple[dict[str, str], ...] = (
     {"command": "connect", "description": "Open the wallet link"},
     {"command": "menu", "description": "Pay, payday, receipts, settings"},
     {"command": "rate", "description": "Current USDC to NGN desk rate"},
+    {"command": "agent", "description": "Ask in your own words (quote, rules)"},
     {"command": "pay", "description": "Quote a payout: /pay 5.00 Ada"},
     {"command": "payday", "description": "Quote everyone you paid last time"},
     {"command": "cancel", "description": "Cancel the quote in this chat"},

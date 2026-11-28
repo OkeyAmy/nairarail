@@ -305,7 +305,9 @@ def service_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
             "NR_RATE_NGN_PER_USD": "1400",
             "NR_SPREAD_BPS": "200",
             "NR_DEV_MODE": "1",
+            "NR_ALLOW_AUTH": "1",
             "NR_ALLOW_DEV_AUTH": "1",
+            "NR_AGENT_MODE": "payer",
             "PYTHONUNBUFFERED": "1",
         }
     )
@@ -526,6 +528,21 @@ def run_flow(
     payee_id = payee.get("id") or payee.get("payee_id")
     if not payee_id:
         raise FailRun("payee response has no id", detail=dict(payee))
+
+    def create_rule() -> Mapping[str, Any]:
+        payload = api.post(
+            "/v1/rules",
+            json_body={
+                "per_payout_cap_usdc": 1_000_000,
+                "weekly_cap_usdc": 5_000_000,
+                "min_rate_micro": 0,
+                "approval_threshold_usdc": 0,
+                "payee_allowlist": [payee_id],
+            },
+        )
+        return _unwrap(payload, "rule")
+
+    step("rules", create_rule)
 
     quote = step(
         "quote",

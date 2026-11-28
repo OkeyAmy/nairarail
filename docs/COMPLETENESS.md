@@ -36,13 +36,14 @@ every page/command in `docs/PAGES.md` either works or is explicitly marked
 | 12 | Telegram completeness | B10 | **done** | 159 tests; `/link` removed |
 | 13 | Vault mode in backend | B11 | **done** | devnet autonomous tx |
 | 14 | Web app (SPA) | B12 | **done** | 19 tests; SIWS; live |
-| 15 | Integration + full suite | orchestrator | **done** | 795 passed, 2 skipped |
+| 15 | Integration + full suite | orchestrator | **done** | 959 passed, 3 skipped |
+| 16 | Conversational agent (web + Telegram) | B14/B15 | **done** | 66 chat + 213 web/telegram tests |
 
 ## Acceptance run — 2026-11-28
 
 | Check | Result |
 |---|---|
-| `pytest backend/tests` | **795 passed, 2 skipped** |
+| `pytest backend/tests` | **959 passed, 3 skipped** |
 | Payer e2e | **PASS** — tx `3NqekXVyHZRwbYQ18dFAh756Lv95UKm2zGJjhPxtQBDeGS4J4mLAWdGkzsRHch7dN3YK9SeFLM4458gnN7WQZHhb` |
 | Live rate | 1,428,478,368 → 1,399,908,800; 0.1 USDC → 139.990880 cNGN |
 | Autonomous vault e2e | **PASS** — tx `3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y` |
@@ -51,10 +52,11 @@ every page/command in `docs/PAGES.md` either works or is explicitly marked
 | `/link?code=…` | 200 with a valid code |
 | `/console` | 404 (dev gate off) |
 | `/r/<unknown>` | 404 |
-| Telegram tests | 164, `/link <wallet>` removed; rules from the payer |
-| Web tests | 23, SIWS + no `X-Dev-Payer` |
+| Telegram tests | 213 with webapp; `/link <wallet>` removed; rules and chat |
+| Web tests | 23, SIWS + no `X-Dev-Payer`; chat at `#/agent` |
 
-| Rules | user-defined caps required; no config fallback; `RULES_REQUIRED` |
+| Rules | user-defined caps; pause/resume; no config fallback |
+| Chat | rate/rules/payees/receipts live; quote/rule/pause cards; model quota returns `MODEL_UNAVAILABLE` |
 | Web link, mock Phantom | happy path linked; no-provider deep link; 20 s hang timeout |
 
 Still manual:

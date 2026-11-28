@@ -33,6 +33,7 @@ Screens (hash routes inside `/app`):
 #/payees           saved payees
 #/payees/new       add a person
 #/rules            your limits: caps, min rate, approval, allowlist, expiry
+#/agent            chat with the assistant; action cards need confirmation
 #/settings         linked wallet, network, sign out, links
 ```
 
@@ -185,6 +186,30 @@ If a quote or payout call returns `RULES_REQUIRED`, the SPA routes to the rules
 form with the typed code and message. Saving a rule clears the prompt; the
 payer can return to send and quote again.
 
+## Conversational agent
+
+`#/agent` (also linked from Home and Settings) is a plain chat. It sends
+`POST /v1/chat {message, conversation_id?}` with the same SIWS bearer token as
+every other protected call and renders `reply` as chat. It never sends a
+development identity header.
+
+The response's `action` decides the card:
+
+- `quote` / `pay` — **Get quote** calls `POST /v1/quotes` with the proposed
+  `payee_id` and amount, then hands off to the existing `#/send/quote` card and
+  wallet sign/submit flow. The chat itself creates no quote.
+- `set_rules` — the proposed caps, minimum rate, approval threshold and expiry
+  appear as editable fields. They are pre-filled only from the action, never
+  from config or a 5/20 default. **Confirm rules** sends `POST /v1/rules`;
+  **Cancel** sends nothing. Nothing is saved on receipt of the reply.
+- `pause` / `resume` — a confirm button calls the rules API
+  (`POST /v1/rules/pause` or `/v1/rules/resume`). If a build has no such route,
+  the card shows `RULES_UNAVAILABLE` and no money moved.
+
+Deterministic answers and `action: null` remain plain chat. A
+`MODEL_UNAVAILABLE` failure (or any other typed failure) is shown as a chat
+message with **“No money moved.”**; no action card is invented.
+
 ## Errors and expiry
 
 - Every API failure is parsed as `{ok:false, code, message, detail}` and shown
@@ -229,7 +254,10 @@ fallback, no hardcoded fake rate, security headers, route escaping, traversal
 after mounting, a live API test that signs a nonce and uses the issued bearer
 token, empty rules-form fields with no config defaults, a rules POST with the
 user's values, `VALIDATION` explanation, and `RULES_REQUIRED` routing to the
-rules form.
+rules form. The agent tests assert the `/v1/chat` call and conversation id, the
+three action cards, the confirmation gate before `/v1/rules`, the quote handoff
+to the existing sign flow, no config/default caps in a rules proposal, and no
+development header in the chat code.
 
 ## Not built here
 

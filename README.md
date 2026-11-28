@@ -137,7 +137,40 @@ payer's rule.
 | `/payouts/<id>` | shareable statement for a batch |
 | `/link?code=…` | wallet-linking page for Telegram |
 | Telegram | the same product in chat |
+| `/app#agent` · Telegram `/agent` | ask the agent: rate, rules, payees, receipts, “pay Ada 0.1”, “cap 2 per payout, 10 per week” |
 | `/console` | local dev harness, 404 in production |
+
+---
+
+## Ask the agent
+
+The same conversational agent is in the web and in Telegram:
+
+- Web: `#/agent`
+- Telegram: `/agent`, or just type a message
+
+Examples:
+
+```
+what is the rate?
+show my rules
+pay Ada 0.1
+cap me at 2 per payout, 10 per week
+pause my payouts
+show receipts
+```
+
+The agent answers with a reply and an **action card**. It does not move money
+and does not create a rule. You confirm:
+
+- a quote → the normal sign/submit flow;
+- a rule proposal → the rules form, saved only after you confirm;
+- pause/resume → a confirmation, then the rule is paused or resumed.
+
+If you do not state your caps, it asks for them. There is no 5/20 default. The
+deterministic commands (rate, rules, payees, receipts, help) work even when the
+model is unavailable; money actions then return `MODEL_UNAVAILABLE` and nothing
+is created.
 
 ---
 
@@ -217,7 +250,7 @@ Never commit `.env`, keypairs or the bot token.
 
 ```bash
 python3 -m pytest backend/tests -q
-# 795 passed, 2 skipped
+# 959 passed, 3 skipped
 
 node --test backend/tests/guard/client-abi.test.mjs
 # 7 passed

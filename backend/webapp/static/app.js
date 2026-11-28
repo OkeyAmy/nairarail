@@ -32,6 +32,14 @@
     rules: [],
     rulePrompt: null,
     ruleSaved: null,
+    chat: {
+      messages: [],
+      conversationId: "",
+      seq: 0,
+      draft: "",
+      busy: false,
+      payeesLoaded: false
+    },
     pending: null,
     failure: null,
     result: null,
@@ -347,6 +355,7 @@
     state.rules = [];
     state.rulePrompt = null;
     state.ruleSaved = null;
+    resetChat();
     state.sending = false;
     state.authError = reason || null;
     try {
@@ -819,6 +828,7 @@
     if (route.indexOf("activity/") === 0) { renderPayoutDetail(token, route.slice(9)); return; }
     if (route === "payees" || route === "payees/new") { renderPayees(token, route === "payees/new"); return; }
     if (route === "rules") { renderRules(token); return; }
+    if (route === "agent") { renderAgent(token); return; }
     if (route === "settings") { renderSettings(token); return; }
     mount(h("div", { class: "stack" },
       h("div", { class: "card" },
@@ -942,6 +952,7 @@
       buildRateCard(rate),
       h("div", { class: "actions" },
         h("a", { class: "btn btn-primary", href: "#/send", text: "Pay someone" }),
+        h("a", { class: "btn btn-secondary", href: "#/agent", text: "Ask NairaRail" }),
         h("a", { class: "btn btn-ghost", href: "#/activity", text: "Activity" })
       ),
       payeesCard(payees),
@@ -1411,6 +1422,7 @@
       try {
         var payee = await api("POST", "/v1/payees", { name: nameValue, wallet: walletValue });
         state.draft.payeeId = payee.id;
+        state.chat.payeesLoaded = false;
         toast("Payee saved.");
         nav("send");
       } catch (error) {
@@ -2207,6 +2219,514 @@
     ));
   }
 
+  // ------------------------------------------------------------------- agent
+  function resetChat() {
+    state.chat = {
+      messages: [],
+      conversationId: "",
+      seq: 0,
+      draft: "",
+      busy: false,
+      payeesLoaded: false
+    };
+  }
+
+  function newChatMessage(role, text) {
+    state.chat.seq += 1;
+    return {
+      id: "msg_" + state.chat.seq,
+      role: role,
+      text: text,
+      action: null,
+      status: "pending",
+      error: null,
+      fields: null,
+      saved: null,
+      model: null
+    };
+  }
+
+  function agentActionType(action) {
+    var type = action && action.type ? String(action.type) : "";
+    if (type === "quote" || type === "pay" || type === "set_rules" ||
+        type === "pause" || type === "resume") {
+      return type;
+    }
+    return "";
+  }
+
+  function normalizeAgentAction(action) {
+    if (!action || typeof action !== "object") {
+      return null;
+    }
+    return agentActionType(action) ? action : null;
+  }
+
+  function agentAmountBase(value) {
+    try {
+      return parseUsdc(String(value === null || value === undefined ? "" : value));
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function agentAmountText(value) {
+    var base = agentAmountBase(value);
+    if (!base) {
+      return String(value === null || value === undefined ? "?" : value) + " USDC";
+    }
+    return usdc(base);
+  }
+
+  function agentRateInput(micro) {
+    var value = Number(micro || 0);
+    if (!value || !isFinite(value) || value <= 0) {
+      return "";
+    }
+    return formatAmount(Math.round(value), 6, 0, 6);
+  }
+
+  function two(value) {
+    return String(value).padStart(2, "0");
+  }
+
+  function agentExpiryInput(value) {
+    var deadline = expiryMs(value);
+    if (!deadline) {
+      return "";
+    }
+    var at = new Date(deadline);
+    return at.getFullYear() + "-" + two(at.getMonth() + 1) + "-" + two(at.getDate()) +
+      "T" + two(at.getHours()) + ":" + two(at.getMinutes());
+  }
+
+  function agentChatErrorText(error) {
+    var code = (error && error.code) || "MODEL_UNAVAILABLE";
+    var message = (error && error.message) || "The assistant did not answer.";
+    if (code === "MODEL_UNAVAILABLE") {
+      return "MODEL_UNAVAILABLE \u2014 The assistant is unavailable right now. " +
+        "Try again, or use the Send screen. No money moved.";
+    }
+    return code + " \u2014 " + message + " No money moved.";
+  }
+
+  async function renderAgent(token) {
+    if (!hasSession()) {
+      await renderSignedOut(token);
+      return;
+    }
+    if (!state.chat.payeesLoaded) {
+      if (!state.chat.messages.length) {
+        mount(loadingView("Opening the assistant\u2026"));
+      }
+      try {
+        var payees = await api("GET", "/v1/payees");
+        if (token !== state.tokenSeq) {
+          return;
+        }
+        state.payees = Array.isArray(payees) ? payees : [];
+        state.chat.payeesLoaded = true;
+      } catch (_) {
+        // Names are cosmetic; the chat still works without the list.
+      }
+    }
+    if (token !== state.tokenSeq) {
+      return;
+    }
+    if (!hasSession()) {
+      await renderSignedOut(token);
+      return;
+    }
+    mount(agentView());
+  }
+
+  function agentView() {
+    var messages = state.chat.messages;
+    var input = h("input", {
+      name: "message",
+      autocomplete: "off",
+      placeholder: "Ask NairaRail\u2026",
+      "aria-label": "Message to the assistant",
+      value: state.chat.draft || ""
+    });
+    var send = h("button", {
+      class: "btn btn-primary",
+      type: "submit",
+      text: state.chat.busy ? "Thinking\u2026" : "Send",
+      disabled: state.chat.busy
+    });
+    var form = h("form", { class: "chat-form", novalidate: true }, input, send);
+    input.addEventListener("input", function () {
+      state.chat.draft = input.value;
+    });
+    form.addEventListener("submit", submitAgentMessage);
+
+    return h("div", { class: "stack" },
+      screenHead("Ask NairaRail", h("span", { class: "badge badge-dev", text: "agent" })),
+      h("div", { class: "card card-flat" },
+        h("p", { class: "small muted", text: "The assistant can read your rate, rules and saved payees. It never moves money: every quote, rule change, pause or resume is shown as a card and needs your confirmation." })
+      ),
+      messages.length
+        ? h("ol", { class: "chat-list", "aria-live": "polite" }, messages.map(agentMessageNode))
+        : h("div", { class: "card chat-empty" },
+          h("h2", { text: "What can I help with?" }),
+          h("p", { class: "small muted", text: "Ask in your own words. The assistant answers from your account; it does not invent a rate or a destination." }),
+          h("ul", { class: "list" },
+            h("li", null, h("div", { class: "row-link" }, h("span", { class: "grow", text: "What is the rate?" }))),
+            h("li", null, h("div", { class: "row-link" }, h("span", { class: "grow", text: "Show my rules." }))),
+            h("li", null, h("div", { class: "row-link" }, h("span", { class: "grow", text: "Pause payouts." })))
+          )
+        ),
+      form,
+      state.chat.busy ? h("p", { class: "small muted", text: "Waiting for the assistant\u2026" }) : null,
+      h("p", { class: "small muted", text: "Nothing moves from a chat message. A conflict or an unavailable model is shown as plain text." })
+    );
+  }
+
+  function agentMessageNode(message) {
+    if (message.role === "user") {
+      return h("li", { class: "chat-msg chat-user" },
+        h("div", { class: "chat-bubble" }, h("p", { text: message.text }))
+      );
+    }
+    var error = message.role === "error";
+    var card = message.action ? agentActionCard(message) : null;
+    return h("li", { class: "chat-msg chat-agent" + (error ? " chat-error" : "") },
+      h("div", { class: "chat-bubble" },
+        h("p", { text: message.text || "The assistant did not return a reply." })
+      ),
+      card
+    );
+  }
+
+  function agentActionCard(message) {
+    var action = message.action;
+    var type = agentActionType(action);
+    if (!type) {
+      return null;
+    }
+    if (message.status === "saved") {
+      var title = type === "set_rules"
+        ? "Rules saved"
+        : (type === "pause" ? "Paused" : (type === "resume" ? "Resumed" : "Done"));
+      return h("div", { class: "chat-action card card-ok" },
+        h("h3", { text: title }),
+        message.saved && message.saved.per_payout_cap_usdc !== undefined
+          ? ruleFacts(message.saved)
+          : h("p", { class: "small", text: "The API accepted the change. No payout was moved by this chat." })
+      );
+    }
+    if (message.status === "cancelled") {
+      return h("div", { class: "chat-action card card-flat" },
+        h("p", { class: "small muted", text: "Cancelled. No money moved." })
+      );
+    }
+    var body;
+    if (type === "quote" || type === "pay") {
+      body = agentQuoteCard(message, action);
+    } else if (type === "set_rules") {
+      body = agentRulesProposal(message, action);
+    } else {
+      body = agentPauseProposal(message, action);
+    }
+    return h("div", { class: "chat-action card" },
+      body,
+      message.error ? h("p", { class: "form-error", text: message.error }) : null
+    );
+  }
+
+  function agentQuoteCard(message, action) {
+    var payee = findPayee(action.payee_id);
+    var name = payee && payee.name ? payee.name : "Payee " + short(action.payee_id, 4);
+    var button = h("button", {
+      class: "btn btn-primary btn-wide",
+      type: "button",
+      text: "Get quote",
+      disabled: state.chat.busy
+    });
+    button.addEventListener("click", function () {
+      quoteFromAgent(message, action, button);
+    });
+    return h("div", { class: "stack-tight" },
+      h("h3", { text: "Quote " + agentAmountText(action.amount_usdc) }),
+      h("p", { class: "small muted", text: "To " + name + ". The firm rate, fee, minimum out and expiry are shown before you sign." }),
+      button,
+      h("button", {
+        class: "btn btn-ghost",
+        type: "button",
+        text: "Not now",
+        on: {
+          click: function () {
+            message.status = "cancelled";
+            renderApp();
+          }
+        }
+      })
+    );
+  }
+
+  function agentRuleFields(message, action) {
+    if (message.fields) {
+      return message.fields;
+    }
+    var approval = action.approval_threshold_usdc;
+    if (approval === 0 || approval === "0" || approval === null || approval === undefined) {
+      approval = "";
+    }
+    message.fields = {
+      perPayout: action.per_payout_cap_usdc === null || action.per_payout_cap_usdc === undefined
+        ? ""
+        : String(action.per_payout_cap_usdc),
+      weekly: action.weekly_cap_usdc === null || action.weekly_cap_usdc === undefined
+        ? ""
+        : String(action.weekly_cap_usdc),
+      minRate: agentRateInput(action.min_rate_micro),
+      approval: approval === "" ? "" : String(approval),
+      expiry: agentExpiryInput(action.expires_at)
+    };
+    return message.fields;
+  }
+
+  function agentRulesInput(message, key, label, hint, inputmode) {
+    var fields = message.fields;
+    var input = h("input", {
+      name: key,
+      inputmode: inputmode || "decimal",
+      autocomplete: "off",
+      value: fields[key] || "",
+      placeholder: label
+    });
+    input.addEventListener("input", function () {
+      fields[key] = input.value;
+    });
+    return h("label", { class: "field" },
+      h("span", { text: label }),
+      input,
+      hint ? h("p", { class: "hint", text: hint }) : null
+    );
+  }
+
+  function agentRulesProposal(message, action) {
+    agentRuleFields(message, action);
+    var button = h("button", {
+      class: "btn btn-primary btn-wide",
+      type: "button",
+      text: "Confirm rules",
+      disabled: state.chat.busy
+    });
+    button.addEventListener("click", function () {
+      confirmAgentRules(message);
+    });
+    return h("div", { class: "stack-tight" },
+      h("h3", { text: "Proposed limits" }),
+      h("p", { class: "small muted", text: "These numbers come from what you said. Edit anything before saving. Nothing is saved until you confirm." }),
+      h("div", { class: "form-row" },
+        agentRulesInput(message, "perPayout", "Per-payout cap (USDC)"),
+        agentRulesInput(message, "weekly", "Weekly cap (USDC)")
+      ),
+      h("div", { class: "form-row" },
+        agentRulesInput(message, "minRate", "Minimum rate (NGN per USDC)", "Leave empty if any rate is acceptable."),
+        agentRulesInput(message, "approval", "Ask me above (USDC)", "Payouts above this are held.")
+      ),
+      agentRulesInput(message, "expiry", "Expires (optional)", "Leave empty for no expiry."),
+      h("p", { class: "hint-box", text: "The API only quotes and pays inside the rule you save. The platform ceiling is separate." }),
+      button,
+      h("button", {
+        class: "btn btn-ghost",
+        type: "button",
+        text: "Cancel",
+        on: {
+          click: function () {
+            message.status = "cancelled";
+            renderApp();
+          }
+        }
+      })
+    );
+  }
+
+  function agentPauseProposal(message, action) {
+    var paused = action.type === "pause";
+    var button = h("button", {
+      class: "btn " + (paused ? "btn-danger" : "btn-primary") + " btn-wide",
+      type: "button",
+      text: paused ? "Pause payouts" : "Resume payouts",
+      disabled: state.chat.busy
+    });
+    button.addEventListener("click", function () {
+      confirmAgentRuleState(message, paused, button);
+    });
+    return h("div", { class: "stack-tight" },
+      h("h3", { text: paused ? "Pause payouts?" : "Resume payouts?" }),
+      h("p", { class: "small muted", text: paused
+        ? "New quotes and scheduled payouts will be blocked until you resume."
+        : "The rules API will start allowing payouts again, inside your caps." }),
+      button,
+      h("button", {
+        class: "btn btn-ghost",
+        type: "button",
+        text: "Cancel",
+        on: {
+          click: function () {
+            message.status = "cancelled";
+            renderApp();
+          }
+        }
+      })
+    );
+  }
+
+  async function submitAgentMessage(event) {
+    event.preventDefault();
+    if (state.chat.busy || !hasSession()) {
+      return;
+    }
+    var input = event.target.elements.message;
+    var text = String((input && input.value) || "").trim();
+    if (!text) {
+      return;
+    }
+    state.chat.messages.push(newChatMessage("user", text));
+    state.chat.draft = "";
+    state.chat.busy = true;
+    renderApp();
+
+    var body = { message: text };
+    if (state.chat.conversationId) {
+      body.conversation_id = state.chat.conversationId;
+    }
+    try {
+      var response = await api("POST", "/v1/chat", body, { timeoutMs: 60000 });
+      if (response && response.conversation_id) {
+        state.chat.conversationId = String(response.conversation_id);
+      }
+      var reply = newChatMessage(
+        "assistant",
+        String((response && response.reply) || "I do not have an answer for that.")
+      );
+      reply.action = normalizeAgentAction(response && response.action);
+      reply.model = response && response.model ? String(response.model) : null;
+      state.chat.messages.push(reply);
+    } catch (error) {
+      if (!hasSession()) {
+        state.chat.busy = false;
+        renderApp();
+        return;
+      }
+      var failure = newChatMessage("error", agentChatErrorText(error));
+      failure.code = (error && error.code) || "MODEL_UNAVAILABLE";
+      state.chat.messages.push(failure);
+    } finally {
+      state.chat.busy = false;
+      renderApp();
+    }
+  }
+
+  async function quoteFromAgent(message, action, button) {
+    message.error = null;
+    button.disabled = true;
+    try {
+      var amountBase = agentAmountBase(action.amount_usdc);
+      if (!amountBase) {
+        throw fail("VALIDATION", "The assistant did not propose a valid amount.");
+      }
+      if (!action.payee_id) {
+        throw fail("VALIDATION", "The assistant did not name a payee.");
+      }
+      var quote = await api("POST", "/v1/quotes", {
+        payee_id: action.payee_id,
+        amount_in_usdc: amountBase
+      });
+      var payee = findPayee(action.payee_id);
+      state.quote = quote;
+      state.quotePayeeName = payee && payee.name ? payee.name : "";
+      state.draft = {
+        payeeId: action.payee_id,
+        amountText: String(action.amount_usdc || "")
+      };
+      nav("send/quote");
+    } catch (error) {
+      button.disabled = false;
+      if (error.code === "RULES_REQUIRED") {
+        routeToRules(error);
+        return;
+      }
+      if (!hasSession()) {
+        renderApp();
+        return;
+      }
+      message.error = errorLine(error);
+      renderApp();
+    }
+  }
+
+  async function confirmAgentRules(message) {
+    var fields = message.fields || {};
+    var body;
+    try {
+      var perBase = parseUsdc(fields.perPayout);
+      var weeklyBase = parseUsdc(fields.weekly);
+      if (perBase > weeklyBase) {
+        throw fail("VALIDATION", "The per-payout cap cannot exceed the weekly cap.");
+      }
+      body = {
+        per_payout_cap_usdc: perBase,
+        weekly_cap_usdc: weeklyBase,
+        min_rate_micro: parseRateMicro(fields.minRate),
+        approval_threshold_usdc: parseOptionalUsdc(fields.approval),
+        payee_allowlist: []
+      };
+      var expiresAt = dateToEpoch(fields.expiry);
+      if (expiresAt !== null) {
+        body.expires_at = expiresAt;
+      }
+    } catch (error) {
+      message.error = errorLine(error);
+      renderApp();
+      return;
+    }
+    message.error = null;
+    state.chat.busy = true;
+    renderApp();
+    try {
+      var rule = await api("POST", "/v1/rules", body);
+      message.status = "saved";
+      message.saved = rule;
+      state.rulePrompt = null;
+      state.rules = [rule].concat(state.rules.filter(function (item) {
+        return item.id !== rule.id;
+      }));
+      toast("Rules saved.");
+    } catch (error) {
+      message.error = errorLine(error);
+    } finally {
+      state.chat.busy = false;
+      renderApp();
+    }
+  }
+
+  async function confirmAgentRuleState(message, paused, button) {
+    message.error = null;
+    state.chat.busy = true;
+    button.disabled = true;
+    renderApp();
+    try {
+      var result = await api("POST", paused ? "/v1/rules/pause" : "/v1/rules/resume", {});
+      message.status = "saved";
+      message.saved = result && result.rule ? result.rule : null;
+      toast(paused ? "Payouts paused." : "Payouts resumed.");
+    } catch (error) {
+      if (error.status === 404 || error.status === 405 || error.code === "NOT_FOUND") {
+        message.error = "RULES_UNAVAILABLE \u2014 This build has no pause/resume endpoint on the rules API. No money moved.";
+      } else {
+        message.error = errorLine(error);
+      }
+    } finally {
+      state.chat.busy = false;
+      renderApp();
+    }
+  }
+
   // --------------------------------------------------------------- settings
   function renderSettings(token) {
     if (!hasSession()) {
@@ -2253,6 +2773,13 @@
         ),
         h("p", { class: "small muted", text: "cNGN on devnet is an issuer test token. It cannot be redeemed for naira in this build." })
       ) : null,
+      h("div", { class: "card" },
+        h("h2", { text: "Ask NairaRail" }),
+        h("p", { class: "small muted", text: "A conversational assistant that can read your rate, rules and payees. It proposes money actions; it never moves money. Every quote, rule change, pause or resume needs your confirmation." }),
+        h("div", { class: "actions" },
+          h("a", { class: "btn btn-secondary", href: "#/agent", text: "Open the assistant" })
+        )
+      ),
       h("div", { class: "card" },
         h("h2", { text: "Rules and limits" }),
         h("p", { class: "small muted", text: "Caps, allowlists, minimum rate and approval thresholds are enforced by the API and the desk." }),

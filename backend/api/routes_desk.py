@@ -55,6 +55,26 @@ def create_rule(
     )
 
 
+@router.post("/v1/rules/pause", response_model=RuleOut)
+def pause_rule(
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+) -> object:
+    """Pause the current rule. No money moves and no caps change."""
+
+    return services.pause_rule(store, payer)
+
+
+@router.post("/v1/rules/resume", response_model=RuleOut)
+def resume_rule(
+    payer: Annotated[str, Depends(get_payer)],
+    store: Annotated[Store, Depends(get_store)],
+) -> object:
+    """Resume the paused rule without creating a new version."""
+
+    return services.resume_rule(store, payer)
+
+
 # --------------------------------------------------------------------- desk
 @router.get("/v1/desk/state", response_model=DeskStateOut)
 def desk_state(

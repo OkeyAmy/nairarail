@@ -36,6 +36,24 @@ def handler_factory(state: dict):
             return httpx.Response(200, json={"usdc": state.get("usdc", 1_000_000), "cngn": 0})
         if path == "/v1/payees":
             return httpx.Response(200, json={"payee": {"id": "payee_1", "wallet": RECIPIENT}})
+        if path == "/v1/rules":
+            return httpx.Response(
+                200,
+                json={
+                    "rule": {
+                        "id": "rule_1",
+                        "payer": PAYER,
+                        "per_payout_cap_usdc": 1_000_000,
+                        "weekly_cap_usdc": 5_000_000,
+                        "min_rate_micro": 0,
+                        "approval_threshold_usdc": 0,
+                        "payee_allowlist": ["payee_1"],
+                        "expires_at": None,
+                        "version": 1,
+                        "active": True,
+                    }
+                },
+            )
         if path == "/v1/quotes":
             return httpx.Response(
                 200,
@@ -130,6 +148,7 @@ def test_full_flow_passes_with_fakes():
         "config",
         "balances",
         "create_payee",
+        "rules",
         "quote",
         "payout_auto_submit",
         "receipt",
@@ -168,6 +187,8 @@ def test_chain_error_is_a_fail_not_a_skip():
             return httpx.Response(200, json={"usdc": 1_000_000})
         if request.url.path == "/v1/payees":
             return httpx.Response(200, json={"payee": {"id": "payee_1"}})
+        if request.url.path == "/v1/rules":
+            return httpx.Response(200, json={"rule": {"id": "rule_1"}})
         if request.url.path == "/v1/quotes":
             return httpx.Response(
                 502, json={"ok": False, "code": "CHAIN_ERROR", "message": "desk failed"}

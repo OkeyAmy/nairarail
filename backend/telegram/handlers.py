@@ -119,6 +119,34 @@ class ApiClient(Protocol):
     def get_rules(self, payer: str, *, telegram_user_id: int | None = None) -> Any:
         ...
 
+    def chat(
+        self,
+        payer: str,
+        message: str,
+        *,
+        conversation_id: str | None = None,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        ...
+
+    def create_rule(
+        self,
+        payer: str,
+        proposal: Mapping[str, Any],
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        ...
+
+    def set_rule_active(
+        self,
+        payer: str,
+        *,
+        paused: bool,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        ...
+
     def approve_payout(
         self, payer: str, payout_id: str, *, telegram_user_id: int | None = None
     ) -> Mapping[str, Any]:
@@ -341,6 +369,89 @@ class HttpApiClient:
             params={"payer": payer},
         )
 
+    def chat(
+        self,
+        payer: str,
+        message: str,
+        *,
+        conversation_id: str | None = None,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        """``POST /v1/chat`` with the bot service identity.
+
+        The chat endpoint never moves money. ``X-Bot-Token`` authenticates the
+        bot, ``X-Telegram-User`` names the chat and ``X-Payer`` is the wallet
+        already linked to it (the API re-checks the link on every call).
+        """
+
+        body: dict[str, Any] = {"message": str(message)}
+        if conversation_id:
+            body["conversation_id"] = str(conversation_id)
+        return dict(
+            self._request(
+                "POST",
+                "/v1/chat",
+                payer=payer,
+                telegram_user_id=telegram_user_id,
+                body=body,
+            )
+            or {}
+        )
+
+    def create_rule(
+        self,
+        payer: str,
+        proposal: Mapping[str, Any],
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        """``POST /v1/rules`` with only the values the user confirmed."""
+
+        return dict(
+            self._request(
+                "POST",
+                "/v1/rules",
+                payer=payer,
+                telegram_user_id=telegram_user_id,
+                body=dict(proposal),
+            )
+            or {}
+        )
+
+    def set_rule_active(
+        self,
+        payer: str,
+        *,
+        paused: bool,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        """Pause or resume through the rules API.
+
+        The current contract has no pause/resume route; a 404/405 is reported
+        as ``RULES_UNAVAILABLE`` rather than guessed at. Nothing is submitted.
+        """
+
+        path = "/v1/rules/pause" if paused else "/v1/rules/resume"
+        try:
+            return dict(
+                self._request(
+                    "POST",
+                    path,
+                    payer=payer,
+                    telegram_user_id=telegram_user_id,
+                    body={},
+                )
+                or {}
+            )
+        except ApiError as exc:
+            if exc.status in (404, 405):
+                raise ApiError(
+                    "RULES_UNAVAILABLE",
+                    "the API does not expose a rules pause/resume endpoint",
+                    status=exc.status,
+                ) from exc
+            raise
+
     def approve_payout(
         self,
         payer: str,
@@ -541,7 +652,27 @@ class ConnectRef:
     expires_at: int
 
 
+@dataclass
+class AgentActionRef:
+    """One proposed chat action waiting for the user to confirm it."""
+
+    token: str
+    user_id: int
+    chat_id: int
+    message_id: int
+    kind: str  # ``rules`` | ``quote`` | ``pause``
+    payload: dict[str, Any]
+
+
 class _PayeeResolutionError(Exception):
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text
+
+
+class _AgentProposalError(Exception):
+    """A chat proposal that cannot become a rules body without inventing data."""
+
     def __init__(self, text: str) -> None:
         super().__init__(text)
         self.text = text
@@ -585,6 +716,19 @@ def parse_usdc_amount(raw: str) -> int | None:
     return amount if amount > 0 else None
 
 
+def _proposal_amount(value: Any) -> int | None:
+    """Parse a proposed USDC amount. Missing/zero is ``None``, never defaulted."""
+
+    if value is None or value == "" or value is False:
+        return None
+    try:
+        if isinstance(value, (int, float)) and int(value) == 0:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return parse_usdc_amount(str(value))
+
+
 class TelegramApp:
     """Routes one Telegram update to a command or a callback."""
 
@@ -616,6 +760,8 @@ class TelegramApp:
         self.quotes: dict[str, QuoteRef] = {}
         self.paydays: dict[str, PaydaySession] = {}
         self.connects: dict[str, ConnectRef] = {}
+        self.agent_actions: dict[str, AgentActionRef] = {}
+        self.conversations: dict[int, str] = {}
         self._commands: dict[str, Any] = {
             "/start": self._cmd_start,
             "/help": self._cmd_help,
@@ -623,6 +769,7 @@ class TelegramApp:
             "/unlink": self._cmd_unlink,
             "/menu": self._cmd_menu,
             "/settings": self._cmd_settings,
+            "/agent": self._cmd_agent,
             "/rate": self._cmd_rate,
             "/pay": self._cmd_pay,
             "/payday": self._cmd_payday,
@@ -656,7 +803,8 @@ class TelegramApp:
         if not text:
             return False
         if not text.startswith("/"):
-            self._say(chat_id, "Send /help to see what this bot can do.")
+            # Free text is the conversational agent, not an unknown command.
+            self._cmd_agent(chat_id, user_id, text)
             return True
         head, _, args = text.partition(" ")
         command = head.split("@", 1)[0].lower()
@@ -700,6 +848,11 @@ class TelegramApp:
             )
             return True
 
+        if action == "agent":
+            self._callback_agent(
+                callback_id, chat_id, user_id, message_id, argument
+            )
+            return True
         if action == "pay":
             self._callback_pay(callback_id, chat_id, user_id, message_id, argument)
             return True
@@ -735,6 +888,215 @@ class TelegramApp:
 
     def _cmd_help(self, chat_id: int, user_id: int, args: str) -> None:
         self._say(chat_id, fmt.help_text())
+
+    # ------------------------------------------------------------------ agent
+    def _cmd_agent(self, chat_id: int, user_id: int, args: str) -> None:
+        """Free text and ``/agent`` both call the same ``POST /v1/chat``."""
+
+        wallet = self.store.get(user_id)
+        if wallet is None:
+            self._say(
+                chat_id,
+                fmt.agent_needs_link_text(),
+                fmt.connect_required_keyboard(),
+            )
+            return
+        message = args.strip()
+        if not message:
+            self._say(chat_id, fmt.agent_usage_text())
+            return
+        self._ask_agent(chat_id, user_id, wallet, message)
+
+    def _ask_agent(
+        self, chat_id: int, user_id: int, wallet: str, message: str
+    ) -> None:
+        chat = getattr(self.api, "chat", None)
+        if not callable(chat):
+            self._say(chat_id, fmt.agent_unavailable_text("NOT_CONFIGURED"))
+            return
+        try:
+            response = chat(
+                wallet,
+                message,
+                conversation_id=self.conversations.get(user_id),
+                telegram_user_id=user_id,
+            )
+        except ApiError as exc:
+            self._say(chat_id, fmt.agent_unavailable_text(exc.code, exc.message))
+            return
+
+        conversation_id = str(response.get("conversation_id") or "").strip()
+        if conversation_id:
+            self.conversations[user_id] = conversation_id
+
+        reply = str(response.get("reply") or "").strip()
+        action = response.get("action")
+        if not isinstance(action, Mapping):
+            self._say(chat_id, fmt.agent_reply_text(reply))
+            return
+
+        kind = str(action.get("type") or "").strip().lower()
+        if kind in {"quote", "pay"}:
+            self._agent_propose_quote(chat_id, user_id, wallet, reply, action)
+            return
+        if kind == "set_rules":
+            self._agent_propose_rules(chat_id, user_id, reply, action)
+            return
+        if kind in {"pause", "resume"}:
+            self._agent_propose_pause(
+                chat_id, user_id, reply, paused=(kind == "pause")
+            )
+            return
+
+        # An action type this build does not render is shown as plain chat; it
+        # is never guessed into a money action.
+        self._say(chat_id, fmt.agent_reply_text(reply))
+
+    def _agent_propose_quote(
+        self,
+        chat_id: int,
+        user_id: int,
+        wallet: str,
+        reply: str,
+        action: Mapping[str, Any],
+    ) -> None:
+        payee_id = str(action.get("payee_id") or "").strip()
+        amount = parse_usdc_amount(str(action.get("amount_usdc") or ""))
+        if not payee_id or amount is None:
+            self._say(chat_id, fmt.agent_bad_action_text())
+            return
+        payee_name = (
+            self._payee_name(wallet, payee_id, user_id)
+            or fmt.short_wallet(payee_id)
+        )
+        token = secrets.token_hex(8)
+        self._prune_agent_actions()
+        ref = AgentActionRef(
+            token=token,
+            user_id=user_id,
+            chat_id=chat_id,
+            message_id=0,
+            kind="quote",
+            payload={
+                "payee_id": payee_id,
+                "amount_in_usdc": amount,
+                "payee_name": payee_name,
+            },
+        )
+        self.agent_actions[token] = ref
+        sent = self._say(
+            chat_id,
+            fmt.agent_quote_proposal_text(
+                reply,
+                payee_name=payee_name,
+                amount_in_usdc=amount,
+            ),
+            fmt.agent_quote_keyboard(token),
+        )
+        ref.message_id = int((sent or {}).get("message_id") or 0)
+
+    def _agent_propose_rules(
+        self,
+        chat_id: int,
+        user_id: int,
+        reply: str,
+        action: Mapping[str, Any],
+    ) -> None:
+        try:
+            proposal = self._agent_rules_body(action)
+        except _AgentProposalError as exc:
+            self._say(chat_id, exc.text)
+            return
+        token = secrets.token_hex(8)
+        self._prune_agent_actions()
+        ref = AgentActionRef(
+            token=token,
+            user_id=user_id,
+            chat_id=chat_id,
+            message_id=0,
+            kind="rules",
+            payload=proposal,
+        )
+        self.agent_actions[token] = ref
+        sent = self._say(
+            chat_id,
+            fmt.agent_rules_proposal_text(reply, proposal),
+            fmt.agent_rules_keyboard(token),
+        )
+        ref.message_id = int((sent or {}).get("message_id") or 0)
+
+    def _agent_rules_body(self, action: Mapping[str, Any]) -> dict[str, Any]:
+        """Build a rules body from the proposal only. No caps are invented."""
+
+        per = _proposal_amount(action.get("per_payout_cap_usdc"))
+        weekly = _proposal_amount(action.get("weekly_cap_usdc"))
+        if per is None or weekly is None:
+            raise _AgentProposalError(fmt.agent_rules_incomplete_text())
+        if per > weekly:
+            raise _AgentProposalError(fmt.agent_rules_order_text())
+
+        try:
+            min_rate = int(action.get("min_rate_micro") or 0)
+        except (TypeError, ValueError) as exc:
+            raise _AgentProposalError(fmt.agent_bad_action_text()) from exc
+        if min_rate < 0:
+            raise _AgentProposalError(fmt.agent_bad_action_text())
+        approval_raw = action.get("approval_threshold_usdc")
+        if approval_raw in (None, "", 0, "0"):
+            approval = 0
+        else:
+            approval = _proposal_amount(approval_raw)
+            if approval is None:
+                raise _AgentProposalError(fmt.agent_bad_action_text())
+
+        body: dict[str, Any] = {
+            "per_payout_cap_usdc": per,
+            "weekly_cap_usdc": weekly,
+            "min_rate_micro": min_rate,
+            "approval_threshold_usdc": approval,
+            "payee_allowlist": [],
+        }
+        expires = action.get("expires_at")
+        if expires not in (None, ""):
+            epoch = fmt.parse_epoch(expires)
+            if epoch is None:
+                raise _AgentProposalError(fmt.agent_bad_action_text())
+            body["expires_at"] = epoch
+        return body
+
+    def _agent_propose_pause(
+        self,
+        chat_id: int,
+        user_id: int,
+        reply: str,
+        *,
+        paused: bool,
+    ) -> None:
+        token = secrets.token_hex(8)
+        self._prune_agent_actions()
+        ref = AgentActionRef(
+            token=token,
+            user_id=user_id,
+            chat_id=chat_id,
+            message_id=0,
+            kind="pause",
+            payload={"paused": bool(paused)},
+        )
+        self.agent_actions[token] = ref
+        sent = self._say(
+            chat_id,
+            fmt.agent_pause_proposal_text(reply, paused=paused),
+            fmt.agent_pause_keyboard(token, paused=paused),
+        )
+        ref.message_id = int((sent or {}).get("message_id") or 0)
+
+    def _prune_agent_actions(self) -> None:
+        limit = 200
+        if len(self.agent_actions) <= limit:
+            return
+        for token in list(self.agent_actions)[: len(self.agent_actions) - limit]:
+            self.agent_actions.pop(token, None)
+
 
     # ---------------------------------------------------------------- connect
     def _cmd_connect(self, chat_id: int, user_id: int, args: str) -> None:
@@ -1434,6 +1796,7 @@ class TelegramApp:
             "rules": lambda: self._cmd_rules(chat_id, user_id, ""),
             "settings": lambda: self._cmd_settings(chat_id, user_id, ""),
             "help": lambda: self._cmd_help(chat_id, user_id, ""),
+            "agent": lambda: self._cmd_agent(chat_id, user_id, ""),
             "connect": lambda: self._cmd_connect(chat_id, user_id, ""),
         }
         if action == "home":
@@ -1493,6 +1856,224 @@ class TelegramApp:
             return
         self._answer(callback_id, "Approving…")
         self._approve_payout(chat_id, wallet, payout_id, user_id)
+
+    # ---------------------------------------------------------------- agent CB
+    def _callback_agent(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        argument: str,
+    ) -> None:
+        kind, _, token = argument.partition(":")
+        ref = self.agent_actions.get(token)
+        if ref is None or ref.user_id != user_id or ref.chat_id != chat_id:
+            self._answer(
+                callback_id,
+                "This proposal is no longer available. Ask the assistant again.",
+                alert=True,
+            )
+            return
+        if kind == "cancel":
+            self.agent_actions.pop(token, None)
+            self._answer(callback_id, "Cancelled")
+            self._edit_or_send(
+                chat_id, message_id, fmt.agent_cancelled_text(), fmt.no_keyboard()
+            )
+            return
+
+        wallet = self.store.get(user_id)
+        if wallet is None:
+            self.agent_actions.pop(token, None)
+            self._answer(callback_id, "Link a wallet first with /connect.", alert=True)
+            self._edit_or_send(
+                chat_id, message_id, fmt.unlinked_text(), fmt.connect_required_keyboard()
+            )
+            return
+
+        if ref.kind == "quote" and kind == "quote":
+            self._confirm_agent_quote(
+                callback_id, chat_id, user_id, message_id, wallet, ref
+            )
+            return
+        if ref.kind == "rules" and kind == "rules":
+            self._confirm_agent_rules(
+                callback_id, chat_id, user_id, message_id, wallet, ref
+            )
+            return
+        if ref.kind == "pause" and kind == "pause":
+            self._confirm_agent_pause(
+                callback_id, chat_id, user_id, message_id, wallet, ref
+            )
+            return
+        self._answer(callback_id, "Unknown action.")
+
+    def _confirm_agent_quote(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        wallet: str,
+        ref: AgentActionRef,
+    ) -> None:
+        self.agent_actions.pop(ref.token, None)
+        if self.store.paused(user_id):
+            self._answer(callback_id, "Payments are paused.", alert=True)
+            self._edit_or_send(chat_id, message_id, fmt.paused_text(), fmt.no_keyboard())
+            return
+        self._answer(callback_id, "Quoting…")
+        try:
+            quote = self.api.create_quote(
+                wallet,
+                str(ref.payload.get("payee_id") or ""),
+                int(ref.payload.get("amount_in_usdc") or 0),
+                telegram_user_id=user_id,
+            )
+        except ApiError as exc:
+            if exc.code == "RULES_REQUIRED":
+                self._edit_or_send(
+                    chat_id,
+                    message_id,
+                    fmt.rules_required_text(),
+                    fmt.rules_keyboard(self.config.rules_url),
+                )
+                return
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.failure_text(exc.code, exc.message),
+                fmt.no_keyboard(),
+            )
+            return
+        quote_id = str(quote.get("id") or "")
+        if not quote_id:
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.failure_text("CHAIN_UNAVAILABLE"),
+                fmt.no_keyboard(),
+            )
+            return
+        payee_name = str(ref.payload.get("payee_name") or "")
+        payee_id = str(ref.payload.get("payee_id") or "")
+        expires_at = fmt.parse_epoch(quote.get("expires_at")) or (
+            self._now() + self.config.quote_ttl_seconds
+        )
+        quote_ref = QuoteRef(
+            quote_id=quote_id,
+            user_id=user_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            payee_id=payee_id,
+            payee_name=payee_name,
+            payee_wallet="",
+            amount_in_usdc=int(quote.get("amount_in_usdc") or 0),
+            expires_at=expires_at,
+            amount_out_cngn=int(quote.get("amount_out_cngn") or 0),
+        )
+        self.quotes[quote_id] = quote_ref
+        self._prune_quotes()
+        self._edit_or_send(
+            chat_id,
+            message_id,
+            fmt.quote_card(
+                quote,
+                payee_name=payee_name,
+                now=self._now(),
+                source="POST /v1/quotes",
+                stale_seconds=self.config.rate_stale_seconds,
+            ),
+            fmt.quote_keyboard(quote_id),
+        )
+
+    def _confirm_agent_rules(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        wallet: str,
+        ref: AgentActionRef,
+    ) -> None:
+        self.agent_actions.pop(ref.token, None)
+        self._answer(callback_id, "Saving rules…")
+        create_rule = getattr(self.api, "create_rule", None)
+        if not callable(create_rule):
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.agent_rules_failed_text("NOT_CONFIGURED"),
+                fmt.no_keyboard(),
+            )
+            return
+        try:
+            rule = create_rule(
+                wallet, ref.payload, telegram_user_id=user_id
+            )
+        except ApiError as exc:
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.agent_rules_failed_text(exc.code, exc.message),
+                fmt.no_keyboard(),
+            )
+            return
+        if not rule or not rule.get("id"):
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.agent_rules_failed_text("CHAIN_UNAVAILABLE"),
+                fmt.no_keyboard(),
+            )
+            return
+        self._edit_or_send(
+            chat_id,
+            message_id,
+            fmt.agent_rules_saved_text(rule, wallet=wallet),
+            fmt.no_keyboard(),
+        )
+
+    def _confirm_agent_pause(
+        self,
+        callback_id: str,
+        chat_id: int,
+        user_id: int,
+        message_id: int,
+        wallet: str,
+        ref: AgentActionRef,
+    ) -> None:
+        paused = bool(ref.payload.get("paused"))
+        self.agent_actions.pop(ref.token, None)
+        self._answer(callback_id, "Pausing…" if paused else "Resuming…")
+        set_rule_active = getattr(self.api, "set_rule_active", None)
+        if not callable(set_rule_active):
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.agent_pause_failed_text("RULES_UNAVAILABLE"),
+                fmt.no_keyboard(),
+            )
+            return
+        try:
+            result = set_rule_active(
+                wallet, paused=paused, telegram_user_id=user_id
+            )
+        except ApiError as exc:
+            self._edit_or_send(
+                chat_id,
+                message_id,
+                fmt.agent_pause_failed_text(exc.code, exc.message),
+                fmt.no_keyboard(),
+            )
+            return
+        self._edit_or_send(
+            chat_id,
+            message_id,
+            fmt.agent_rule_state_text(paused, result),
+            fmt.no_keyboard(),
+        )
 
     def _callback_pay(
         self,
@@ -2041,6 +2622,11 @@ class TelegramApp:
             t for t, session in self.paydays.items() if session.user_id == user_id
         ]:
             self.paydays.pop(token, None)
+        for token in [
+            t for t, ref in self.agent_actions.items() if ref.user_id == user_id
+        ]:
+            self.agent_actions.pop(token, None)
+        self.conversations.pop(user_id, None)
         self._forget_connects(user_id)
 
     def _now(self) -> int:

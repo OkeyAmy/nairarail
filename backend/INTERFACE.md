@@ -270,3 +270,41 @@ Owns `backend/chain/**`, `backend/desk/**`, `backend/tests/chain/**`, `backend/t
 - `POST /build-fill {mode:"vault"}` builds one transaction: `execute_spl` (agent signs) + cNGN `TransferChecked` (desk signs) + memo. The agent key is server-side; the payer does not sign.
 - `POST /submit-fill` signs agent + desk and submits; returns `UNKNOWN_OUTCOME` + txid on post-send read failure.
 - Test on devnet: fund the vault with 0.1 USDC, run 0.1 USDC → 140 cNGN, verify both legs and the memo.
+
+---
+
+## 18. Conversational agent (B14 + B15)
+
+`POST /v1/chat` — authenticated payer (SIWS bearer or bot service auth).
+
+```json
+{ "message": "pay Ada 0.1 and cap me at 2 per payout, 10 per week",
+  "conversation_id": "optional" }
+```
+
+Response:
+
+```json
+{ "ok": true, "conversation_id": "conv_...", "reply": "…",
+  "action": null | {
+    "type": "quote" | "pay" | "set_rules" | "pause" | "resume",
+    "payee_id": "…", "amount_usdc": "0.1",
+    "per_payout_cap_usdc": "2", "weekly_cap_usdc": "10",
+    "min_rate_micro": 0, "approval_threshold_usdc": 0,
+    "expires_at": null
+  },
+  "model": "gemini-…" | null }
+```
+
+- The chat **never moves money**. `quote` / `pay` return an action card; the
+  client calls `POST /v1/quotes` and the normal payout flow.
+- `set_rules` returns a **proposal** built only from numbers the user stated.
+  The client shows it, the user confirms, then calls `POST /v1/rules`. No
+  defaults, no 5/20.
+- `pause` / `resume` are confirmations, then the client calls the rules API.
+- Deterministic commands (`rate`, `rules`, `payees`, `receipts`, `help`) answer
+  without a model. Model unavailable/quota → typed `MODEL_UNAVAILABLE`, no
+  invented action.
+- The model gets the payer, rule, payees and rate; it cannot name a new
+  destination or move funds.
+- Telegram free text and the web chat call the same endpoint.

@@ -65,6 +65,20 @@ class ChaindProcess:
             "NR_TEST_PAYER_KEYPAIR": "/tmp/giro-test.json",
             "NR_DEV_MODE": "1",
         }
+        # The repo .env may be in os.environ; a payer-mode test must not inherit
+        # a funded vault from the developer's shell or .env file.
+        for key in (
+            "NR_AGENT_MODE",
+            "NR_MANDATE",
+            "NR_AGENT_KEYPAIR",
+            "NR_VAULT_TOKEN",
+            "NR_TRACKER",
+            "NR_ATTESTATION",
+            "NR_OWNER",
+            "NR_MANDATE_POLICY_VERSION",
+        ):
+            self.env.pop(key, None)
+        self.env["NR_AGENT_MODE"] = "payer"
         if extra_env:
             self.env.update(extra_env)
 

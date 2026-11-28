@@ -277,9 +277,13 @@ def test_payout_isolated_per_payer(client):
 
 
 def test_lazy_desk_port_auto_submit_uses_b2_mapping(
-    config, store, chain
+    config, store, chain, monkeypatch
 ):
     """B2's DeskService.build rejects non-Mapping quotes; auto-submit must pass."""
+
+    monkeypatch.setenv("NR_AGENT_MODE", "payer")
+    for key in ("NR_MANDATE", "NR_AGENT_KEYPAIR", "NR_VAULT_TOKEN", "NR_TRACKER", "NR_ATTESTATION", "NR_OWNER"):
+        monkeypatch.delenv(key, raising=False)
 
     try:
         from backend.desk.service import DeskService

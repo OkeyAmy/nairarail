@@ -361,6 +361,59 @@ def create_rule(
     )
 
 
+def pause_rule(store: Store, payer: str) -> Rule:
+    """Pause the payer's newest rule. Caps, version and signature are untouched."""
+
+    rule = store.rules.latest_any(payer)
+    if rule is None:
+        raise NairaError(
+            RULES_REQUIRED,
+            "Create and sign your payout rules first.",
+            status=409,
+        )
+    if not rule.active:
+        raise NairaError(
+            VALIDATION,
+            "rule is already paused",
+            status=409,
+            detail={"rule_id": rule.id},
+        )
+    store.rules.deactivate(payer)
+    updated = store.rules.get(rule.id)
+    assert updated is not None
+    return updated
+
+
+def resume_rule(store: Store, payer: str, *, now: int | None = None) -> Rule:
+    """Resume the payer's newest rule without creating a new version."""
+
+    now = now_epoch() if now is None else int(now)
+    rule = store.rules.latest_any(payer)
+    if rule is None:
+        raise NairaError(
+            RULES_REQUIRED,
+            "Create and sign your payout rules first.",
+            status=409,
+        )
+    if rule.expires_at is not None and rule.expires_at <= now:
+        raise NairaError(
+            VALIDATION,
+            "rule has expired; create and sign new rules",
+            status=409,
+            detail={"rule_id": rule.id, "expires_at": rule.expires_at},
+        )
+    if rule.active:
+        raise NairaError(
+            VALIDATION,
+            "rule is already active",
+            status=409,
+            detail={"rule_id": rule.id},
+        )
+    updated = store.rules.set_active(rule.id, payer, True)
+    assert updated is not None
+    return updated
+
+
 # -------------------------------------------------------------------- quotes
 def quote_to_model(
     data: Mapping[str, Any],
@@ -1208,8 +1261,10 @@ __all__ = [
     "get_live_rate",
     "get_payee",
     "metrics_snapshot",
+    "pause_rule",
     "quote_to_model",
     "require_active_rule",
+    "resume_rule",
     "rule_to_signed_text",
     "settle",
     "submit_payout",
