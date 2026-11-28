@@ -88,10 +88,6 @@ _MODEL_ACTION_FIELDS: dict[str, frozenset[str]] = {
     "resume": frozenset({"type"}),
 }
 
-_HELP_RE = re.compile(
-    r"^\s*(?:hi|hello|hey|what can you do|what do you do|who are you|help|how does this work)\b",
-    re.IGNORECASE,
-)
 _COMMAND_RE = re.compile(r"^\s*/?([a-zA-Z]+)")
 _LEAD_RE = re.compile(
     r"^(?:what(?:'s| is)|whats|show|tell me|list|check|get)\s+", re.IGNORECASE
@@ -402,18 +398,6 @@ class ChatService:
                 model=None,
             )
 
-        if _HELP_RE.match(text):
-            # A greeting or a capability question must never depend on the
-            # model being up. Answer it from the same deterministic surface.
-            reply = self._help_reply()
-            self._persist(cid, payer, text, reply, None, user_stored=False)
-            return ChatResult(
-                ok=True,
-                conversation_id=cid,
-                reply=reply,
-                action=None,
-                model=None,
-            )
 
         prior = self.chat.history(cid, payer, limit=HISTORY_LIMIT)
         self.chat.append(cid, payer, ROLE_USER, text, None)
@@ -631,7 +615,8 @@ class ChatService:
             "I can answer rate, rules, payees and receipts, and draft one of: "
             "a quote/pay card for a saved payee, a rules proposal from numbers "
             "you state, or a pause/resume confirmation. I never move money or "
-            "create a rule; you confirm in the app. Try: "
+            "create a rule; you confirm in the app. Ask anything in your own "
+            "words, or try: "
             '"pay Ada 0.1" or "cap 2 per payout, 10 per week".'
         )
 
