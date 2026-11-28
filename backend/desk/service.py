@@ -766,12 +766,22 @@ class DeskService:
             paused = self._paused
             last_rate = self._last_rate
         fresh: RateQuote | None = None
-        if last_rate is None:
+        now = int(self._now())
+        expired = (
+            last_rate is not None
+            and (
+                last_rate.stale
+                or (last_rate.expires_at and int(last_rate.expires_at) <= now)
+            )
+        )
+        if last_rate is None or expired:
             try:
-                fresh = self._get_rate()
+                fresh = self._get_rate(now)
                 last_rate = fresh
             except DeskError:
-                last_rate = None
+                # Keep the last observation so the API can report it as stale,
+                # but never pretend it is fresh.
+                pass
         return {
             "desk": cfg.desk_wallet,
             "usdc": snapshot["usdc"],
