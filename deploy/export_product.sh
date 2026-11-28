@@ -14,7 +14,7 @@ copy() {
 }
 
 # Top-level product files
-for f in README.md LICENSE NOTICE .gitignore; do
+for f in README.md LICENSE .gitignore; do
   [ -e "$ROOT/$f" ] && cp -a "$ROOT/$f" "$DEST/"
 done
 

@@ -2,172 +2,256 @@
 
 **Pay people in naira, from USDC, on Solana.**
 
-*The corridor is the product.*
+NairaRail is an AI payout agent for the Nigeria corridor. You hold USDC. It
+quotes the naira rate, converts, pays your people, and gives both sides a
+receipt — inside limits you set.
 
-NairaRail is an AI payout agent for the Nigeria corridor. You hold USDC. It quotes the naira rate, converts, pays your people, and gives both sides a receipt — inside limits you sign.
+The recipient receives **cNGN**, the naira stablecoin issued on Solana: an
+on-chain token in their wallet, with a transaction both sides can verify.
 
-The recipient gets **cNGN**, the naira stablecoin issued on Solana. Not a promise, not a spreadsheet: an on-chain token in their wallet, with a transaction both sides can check.
-
-**State:** devnet corridor **proven** · test funds only · mainnet **coming soon** · autonomous vault **proven** · no audit.
-
-> **The proof.** 0.1 devnet USDC → 139.990880 cNGN at the live rate, one atomic transaction with the receipt memo inside it:
-> `3NqekXVyHZRwbYQ18dFAh756Lv95UKm2zGJjhPxtQBDeGS4J4mLAWdGkzsRHch7dN3YK9SeFLM4458gnN7WQZHhb`
->
-> Autonomous, payer absent: `3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y`
+**Status:** devnet · test funds only · mainnet **coming soon** · no audit.
 
 ---
 
-## The job
+## Proof, on devnet
 
-Someone holds dollars and owes people in Nigeria. Today that means a bank, a bureau de change, or a remittance app: a rate you cannot see, a fee you cannot split, and a receipt the other side cannot verify.
+Every claim below is a real transaction. Click through to Solana Explorer.
 
-NairaRail makes it one motion:
+### Payer-signed payout
 
-1. **Add the people.** Name and Solana wallet.
-2. **Enter the amount.** In USDC or in naira.
-3. **Get a quote.** Rate, fee, exactly what arrives, and when it expires.
-4. **Sign once.** The payer's USDC leg and the desk's cNGN leg settle in the same transaction.
-5. **Both get a receipt.** Rate, both legs, txids, verifiable in the browser.
+0.1 USDC → **139.990880 cNGN** at the live rate, one atomic transaction with the
+receipt memo inside it.
 
-The agent does the quoting, batching and scheduling. The payer keeps the wallet. The recipient keeps the naira.
+[`3NqekXVyHZRwbYQ18dFAh756Lv95UKm2zGJjhPxtQBDeGS4J4mLAWdGkzsRHch7dN3YK9SeFLM4458gnN7WQZHhb`](https://explorer.solana.com/tx/3NqekXVyHZRwbYQ18dFAh756Lv95UKm2zGJjhPxtQBDeGS4J4mLAWdGkzsRHch7dN3YK9SeFLM4458gnN7WQZHhb?cluster=devnet)
 
----
+### Autonomous payout — payer absent
 
-## What is real today
+The agent signed `execute_spl`; the desk co-signed the naira leg. The mandate
+vault spent 0.1 USDC and the recipient received 140 cNGN.
 
-| Layer | Status | Evidence |
-|---|---|---|
-| cNGN on Solana devnet | **live** — issuer token, Token-2022, 6 dp | `HfJW…5sg` |
-| cNGN faucet | **live** — 5,000 per address / 24h | `26ogq1…quqg` |
-| Token-2022 custody | **works** — ATA creation + transfer | `edHpRj…Tqf` |
-| Atomic USDC → cNGN fill | **works** — one tx, two legs, two signers | `2xCtrF…sTZ9` |
-| Receipt memo inside the fill | **works** — SHA-256 `7c933053…c51438` | same tx |
-| Guard caps (native SOL) | **82 tests, 0 failed** | `evidence/A2` |
-| SPL vault guard | **deposit / execute / withdraw, 36 tests** | tags 23–25 |
-| Autonomous vault spend | **works** — agent signs, payer absent | tx `3TDuQ7…D1y` |
-| Web app | **live** — `/app`, SIWS, wallet signing | `backend/webapp` |
-| Telegram | **live** — `/connect`, `/rate`, `/pay`, `/payday` | `@NairaRail_bot` |
-| Mainnet USDC → cNGN route | **quoted** via Jupiter/Orca | read-only |
+[`3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y`](https://explorer.solana.com/tx/3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y?cluster=devnet)
 
-## What is coming soon
-
-- **Mainnet.** Real cNGN, real USDC, the Orca cNGN/USDC pool, Jupiter routing. Devnet only for now.
-- **Redemption to naira.** The issuer's merchant API and KYC turn cNGN into a bank payout. Not built.
-- **Token-2022 display in third-party wallets.** The app reads balances over RPC; Phantom/Solflare rendering of cNGN is not verified.
-- **Approval inbox.** Rules and caps work; the held-payout owner-approval endpoint is not enabled.
+More detail, including the memo, the legs and the layer results:
+[`docs/PROOF.md`](docs/PROOF.md).
 
 ---
 
-## The corridor
+## The problem
+
+Paying people in Nigeria from a dollar balance still means a bank, a bureau de
+change, or a remittance app. The rate is opaque, the fee is hidden, and the
+receipt is a screenshot the other side has to trust.
+
+NairaRail turns it into one reviewed motion:
+
+1. **Add the people.** A name and a Solana wallet.
+2. **Enter the amount.** USDC in, naira out.
+3. **Get a firm quote.** Rate, spread, amount out, minimum received, expiry.
+4. **Sign once.** The USDC leg and the cNGN leg settle in the same transaction.
+5. **Keep the proof.** Both sides get a receipt with the rate, the legs and the
+   transaction.
+
+No custody of the payer's dollars. No “trust the operator.” No screenshot.
+
+---
+
+## How it works
 
 ```
-Payer wallet (USDC)
-      │  5 USDC
-      ▼
-   Desk (RFQ)  ── firm quote, expiry, min-out
-      │  7,000 cNGN
-      ▼
-Recipient wallet (cNGN)
-      │
-      └── receipt memo in the same transaction
+Payer (USDC)                 Desk (RFQ)                 Recipient (cNGN)
+     │                           │                           │
+     │  1. quote                 │                           │
+     ├──────────────────────────►│                           │
+     │  2. firm quote + expiry   │                           │
+     │◄──────────────────────────┤                           │
+     │                           │                           │
+     │  3. one transaction       │                           │
+     ├──────── USDC ────────────►│                           │
+     │                           ├──────── cNGN ────────────►│
+     │                           │                           │
+     └──────── receipt memo in the same transaction ────────►
 ```
 
-- **Dollar leg:** Circle devnet USDC `4zMM…ncDU` (test funds).
-- **Naira leg:** cNGN testnet `HfJW…5sg` (issuer-deployed, test funds).
-- **Desk:** a devnet liquidity desk that quotes and co-signs. It is the stand-in for a mainnet FX venue.
-- **Settlement:** one transaction. Either both legs land or neither does.
-- **Receipt:** the quote and both legs are written into an SPL Memo in the same transaction.
+- **Dollar leg:** Circle devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`.
+- **Naira leg:** cNGN `HfJWS8vJHvxKn5xW3uLXkTmEy4jny3G45QnS1Eab5sg` (issuer
+  deployment, Token-2022).
+- **Desk:** a devnet liquidity desk with a firm quote and a co-signature. It is
+  the stand-in for a mainnet FX venue.
+- **Settlement:** atomic. Either both legs land or neither does.
+- **Receipt:** the quote and both legs are written into an SPL Memo in the same
+  transaction; the public page recomputes the hash and checks the chain.
 
-The desk quotes the live Jupiter rate minus the spread: on 2026-11-28, **1,428.478 → 1,399.909 NGN/USD**, so 0.1 USDC delivers **139.990880 cNGN**.
+The live rate comes from Jupiter (read-only), minus the desk spread. On
+2026-11-28: **1,428.478 → 1,399.909 NGN/USD**, so 0.1 USDC delivered
+139.990880 cNGN.
 
 ---
 
-## The rules
+## Architecture
 
-The payer sets the limits once:
+| Component | Responsibility |
+|---|---|
+| **Web app** `/app` | SIWS sign-in, payees, quotes, payouts, rules, activity |
+| **Telegram** `@NairaRail_bot` | `/connect`, `/rate`, `/pay`, `/payday`, `/rules` |
+| **API** | payees, quotes, payouts, receipts, rules, metrics |
+| **Desk** | rate + spread, inventory, quote, fill |
+| **Chain adapter** | builds and submits the atomic USDC + cNGN transaction |
+| **Guard program** | SPL vault with caps, allowlist, freeze, expiry |
+| **Receipts** | memo hash, public verification, metrics |
 
-- at most **X USDC per payout**;
-- at most **Y USDC per week**;
-- only these **payees**;
-- never below **Z naira per dollar**;
-- ask me above **A USDC**;
+The AI agent operates through the same API and the same guard: it can quote,
+choose a due payee, and spend from the vault, but it cannot exceed the rules or
+invent a destination.
+
+---
+
+## Rules
+
+The payer sets:
+
+- per-payout cap;
+- weekly cap;
+- payee allowlist;
+- minimum naira rate;
+- approval threshold;
+- expiry;
 - stop now.
 
-The API requires those limits explicitly; the **SPL vault** enforces the on-chain caps for USDC: per-transaction cap, rolling 24-hour cap, destination allowlist, approval threshold, freeze, expiry and velocity. The agent signs `execute_spl`; the payer does not.
+The API requires those limits explicitly — there is no 5/20 USDC default. The
+**SPL vault** enforces the on-chain caps for USDC: per-transaction cap, rolling
+24-hour cap, destination allowlist, approval threshold, freeze, expiry and
+velocity. The agent signs `execute_spl`; the payer does not.
+
+Platform ceilings are shown separately as **platform maximum**, never as the
+payer's rule.
 
 ---
 
-## Pages
+## Surfaces
 
-The full page map, states and data are in [`docs/PAGES.md`](docs/PAGES.md).
-
-| Surface | What it is |
+| Surface | What it does |
 |---|---|
-| `/` | landing: the job, the rate, the proof |
-| `/app` | payer home: balance, rate, payday, recent receipts |
-| `/app/send` | amount → payee → quote → sign → done |
-| `/app/payday` | many payees, one review, one approval |
-| `/app/payees` | saved people and wallets |
-| `/app/activity` | every payout and its receipt |
-| `/app/rules` | limits, allowlist, schedule, freeze |
-| `/r/<id>` | public receipt: verify both legs |
+| `/` | landing, live rate, proof |
+| `/app` | connect wallet, balances, send, payday, payees, activity, rules |
+| `/r/<id>` | public receipt: both legs, memo hash, verification |
 | `/payouts/<id>` | shareable statement for a batch |
-| `/desk` | internal: inventory, quotes, fills, P&L |
+| `/link?code=…` | wallet-linking page for Telegram |
+| Telegram | the same product in chat |
+| `/console` | local dev harness, 404 in production |
+
+---
+
+## Security model
+
+- **Wallet auth is a signature.** The web uses SIWS: nonce → `signMessage` →
+  bearer token. Typing a wallet is not enough.
+- **Telegram links a wallet by signature.** `/connect` opens the web page; the
+  signed message binds the Telegram user to that wallet. `/link <wallet>` does
+  not exist.
+- **The bot uses service auth.** `X-Bot-Token` + `X-Telegram-User` + the linked
+  wallet. No `X-Dev-Payer` in production.
+- **Dev auth is off by default.** `X-Dev-Payer` requires
+  `NR_ALLOW_DEV_AUTH=1`, devnet, and a loopback client.
+- **The desk key never reaches the browser.** The chain adapter signs the naira
+  leg; the payer signs only the USDC leg (or the vault agent does).
+- **No blind retries.** A post-send failure returns `UNKNOWN_OUTCOME` with the
+  txid and is never retried automatically.
+
+---
+
+## Quickstart
+
+### Docker (devnet)
+
+```bash
+cp deploy/.env.example deploy/.env
+# fill NR_ADMIN_TOKEN, NR_BOT_INTERNAL_TOKEN, NR_TELEGRAM_BOT_TOKEN, key paths
+mkdir -p deploy/secrets            # desk.json, agent.json, payer.json
+docker compose -f deploy/docker-compose.yml --profile prod up -d --build
+```
+
+Caddy serves `https://nairarail.okeyamy.xyz` with automatic TLS. See
+[`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+### Local
+
+```bash
+python3 -m pip install -r backend/requirements.txt
+
+# chain adapter
+set -a; . ./.env; set +a
+node backend/chain/chaind.mjs
+
+# API + web
+uvicorn backend.server:app --host 0.0.0.0 --port 8790
+
+# Telegram
+python3 -m backend.telegram
+```
+
+Open `http://127.0.0.1:8790/app` (desktop; `localhost` is a secure context for
+Phantom) or the HTTPS deployment on mobile.
+
+---
+
+## Environment
+
+| Variable | Purpose |
+|---|---|
+| `NR_CLUSTER`, `NR_RPC` | devnet cluster and RPC |
+| `NR_USDC_MINT`, `NR_CNGN_MINT` | the two assets |
+| `NR_RATE_SOURCE` | `jupiter` (live) or `fixed` (fallback) |
+| `NR_SPREAD_BPS` | desk spread |
+| `NR_DEV_MODE`, `NR_ALLOW_DEV_AUTH` | must be `0` in production |
+| `NR_DESK_KEYPAIR`, `NR_AGENT_KEYPAIR` | server-side signers; paths only |
+| `NR_MANDATE`, `NR_VAULT_TOKEN`, `NR_TRACKER`, `NR_ATTESTATION` | vault mode |
+| `NR_TELEGRAM_BOT_TOKEN`, `NR_BOT_INTERNAL_TOKEN` | bot credentials |
+| `NR_ADMIN_TOKEN` | admin API |
+| `NR_DB` | SQLite path |
+
+Never commit `.env`, keypairs or the bot token.
+
+---
+
+## Tests
+
+```bash
+python3 -m pytest backend/tests -q
+# 795 passed, 2 skipped
+
+node --test backend/tests/guard/client-abi.test.mjs
+# 7 passed
+```
+
+The guard also has 82 native and 36 SPL local-validator tests. The live e2e is
+gated by `NR_E2E=1`.
+
+---
+
+## What is not built
+
+- **Mainnet.** Real cNGN liquidity, real USDC, an audit and a licensed desk.
+- **Redemption to a bank.** The issuer's merchant API and KYC turn cNGN into
+  naira in a Nigerian account.
+- **Approval inbox.** Rules and caps work; the held-payout approval endpoint is
+  not enabled.
+- **Token-2022 display** in third-party wallets is not verified.
+- **Hardware TEE / attestation.** Not claimed.
 
 ---
 
 ## Docs
 
-- [`docs/PRODUCT.md`](docs/PRODUCT.md) — the product, user, business and trust model.
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) — product, user, business, trust.
 - [`docs/PAGES.md`](docs/PAGES.md) — every page, state and API.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — components, tokens, atomicity, failure modes.
-- [`docs/DEPLOY.md`](docs/DEPLOY.md) — `nairarail.okeyamy.xyz`, DNS, TLS, services, production env.
-- [`docs/COMPLETENESS.md`](docs/COMPLETENESS.md) — the acceptance contract and layer matrix.
-- [`docs/RENAME.md`](docs/RENAME.md) — names, moves and what must not be renamed.
-- [`docs/PROOF.md`](docs/PROOF.md) — the devnet transactions, layers and tokens.
-
-## Repo
-
-| Path | What |
-|---|---|
-| `backend/` | the product backend: API, chain adapter, desk, worker, Telegram, web |
-| `deploy/` | Docker, Caddy, env for `nairarail.okeyamy.xyz` |
-| `programs/mandate/` | the guard program (SPL vault included; the folder keeps its deployed account name) |
-| `docs/` | product, pages, architecture, deploy, proof |
-| `reports/`, `evidence/`, `harness/`, `agents/`, `bin/`, `tests/`, `state/` | research and evidence, not shipped |
-
----
-
-## Risks, plainly
-
-- **Test funds.** Devnet USDC and testnet cNGN have no value. Nothing here is a real remittance yet.
-- **Issuer control.** The cNGN mint has a freeze authority and a permanent delegate. The issuer can freeze or move tokens. That is a trust assumption, not a bug we can fix.
-- **Liquidity.** The mainnet cNGN/USDC pool is thin. A large payout moves the rate.
-- **Desk trust.** The desk co-signs the naira leg. If it goes down, the payout does not settle. It never holds the payer's USDC after the transaction.
-- **Regulation.** Paying people across borders is regulated. A mainnet launch needs licensing or a partner.
-- **No audit.** The guard program is unaudited. Do not put real money in it.
-
----
-
-## Run the proof
-
-Prerequisites: Node 22, a devnet wallet with SOL, devnet USDC (Circle faucet), and test cNGN (cNGN faucet).
-
-```bash
-# 1. claim test cNGN to the desk
-curl -s -X POST https://faucet.cngn.co/dev/faucet \
-  -H 'content-type: application/json' \
-  -d '{"address":"<DESK>","chain":"solana"}'
-
-# 2. run the atomic fill
-cd evidence/verify-stack
-node usdc-cngn-fill.mjs <payer.json> <desk.json> <recipient> 5000000 7000000000
-```
-
-The script prints the txid, the memo, the hash and the resulting balances.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — components, tokens, atomicity.
+- [`docs/PROOF.md`](docs/PROOF.md) — transactions, memo, layer results.
+- [`docs/DEPLOY.md`](docs/DEPLOY.md) — domain, DNS, TLS, production env.
+- [`docs/COMPLETENESS.md`](docs/COMPLETENESS.md) — acceptance contract.
+- [`docs/RENAME.md`](docs/RENAME.md) — names and what must not change.
 
 ---
 
 ## License
 
-Apache-2.0. See [`NOTICE`](NOTICE).
+Apache-2.0. See [`LICENSE`](LICENSE).
