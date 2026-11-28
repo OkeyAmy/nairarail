@@ -865,13 +865,17 @@ class TelegramApp:
 
     def _settings_view(self, user_id: int) -> tuple[str, dict[str, Any]]:
         wallet = self.store.get(user_id)
-        per_payout, weekly = self._limits(wallet, user_id)
+        rule, _ = self._active_rule(wallet, user_id) if wallet else (None, None)
         notifications = self.store.notifications_enabled(user_id)
         text = fmt.settings_text(
             wallet=wallet,
             rate_source=self._rate_source_label(),
-            per_payout_cap_usdc=per_payout,
-            weekly_cap_usdc=weekly,
+            per_payout_cap_usdc=(
+                int(rule.get("per_payout_cap_usdc") or 0) if rule else None
+            ),
+            weekly_cap_usdc=(
+                int(rule.get("weekly_cap_usdc") or 0) if rule else None
+            ),
             notifications=notifications,
             language=self.store.language(user_id),
             dev_mode=self.config.dev_mode,
@@ -1097,6 +1101,9 @@ class TelegramApp:
                     wallet, str(payee["id"]), amount, telegram_user_id=user_id
                 )
             except ApiError as exc:
+                if exc.code == "RULES_REQUIRED":
+                    self._rules_required(chat_id)
+                    return
                 name = str(payee.get("name") or "payee")
                 self._say(
                     chat_id,
@@ -1214,15 +1221,16 @@ class TelegramApp:
         if rule is not None:
             self._say(chat_id, fmt.rules_text(rule, wallet=wallet))
             return
-        try:
-            config = self.api.config(telegram_user_id=user_id)
-        except ApiError as exc:
-            self._say(
-                chat_id,
-                fmt.api_unavailable_text("Rules", rules_code or exc.code),
-            )
+        if rules_code is not None:
+            self._say(chat_id, fmt.api_unavailable_text("Rules", rules_code))
             return
-        self._say(chat_id, fmt.rules_default_text(config, code=rules_code))
+        # No signed rule for this payer: never dress config constants up as
+        # their limits. Send them to the consent page instead.
+        self._say(
+            chat_id,
+            fmt.no_rules_text(),
+            fmt.rules_keyboard(self.config.rules_url),
+        )
 
     def _active_rule(
         self, wallet: str, user_id: int
@@ -1237,22 +1245,11 @@ class TelegramApp:
         active = [r for r in rules if r.get("active", True)] or rules
         return max(active, key=lambda item: int(item.get("version") or 0)), None
 
-    def _limits(self, wallet: str | None, user_id: int) -> tuple[int, int]:
-        if not wallet:
-            return 0, 0
-        rule, _ = self._active_rule(wallet, user_id)
-        if rule is not None:
-            return (
-                int(rule.get("per_payout_cap_usdc") or 0),
-                int(rule.get("weekly_cap_usdc") or 0),
-            )
-        try:
-            config = self.api.config(telegram_user_id=user_id)
-        except ApiError:
-            return 0, 0
-        return (
-            int(config.get("max_payout_usdc") or 0),
-            int(config.get("weekly_cap_usdc") or 0),
+    def _rules_required(self, chat_id: int) -> None:
+        self._say(
+            chat_id,
+            fmt.rules_required_text(),
+            fmt.rules_keyboard(self.config.rules_url),
         )
 
     def _cmd_pause(self, chat_id: int, user_id: int, args: str) -> None:
@@ -1544,6 +1541,14 @@ class TelegramApp:
             )
         except ApiError as exc:
             self.quotes.pop(quote_id, None)
+            if exc.code == "RULES_REQUIRED":
+                self._edit_or_send(
+                    chat_id,
+                    message_id,
+                    fmt.rules_required_text(),
+                    fmt.rules_keyboard(self.config.rules_url),
+                )
+                return
             self._edit_or_send(
                 chat_id,
                 message_id,
@@ -1641,6 +1646,14 @@ class TelegramApp:
             )
         except ApiError as exc:
             self.quotes.pop(quote_id, None)
+            if exc.code == "RULES_REQUIRED":
+                self._edit_or_send(
+                    chat_id,
+                    message_id,
+                    fmt.rules_required_text(),
+                    fmt.rules_keyboard(self.config.rules_url),
+                )
+                return
             self._edit_or_send(
                 chat_id,
                 message_id,
@@ -1759,6 +1772,14 @@ class TelegramApp:
                     telegram_user_id=user_id,
                 )
             except ApiError as exc:
+                if exc.code == "RULES_REQUIRED":
+                    self._edit_or_send(
+                        chat_id,
+                        message_id,
+                        fmt.rules_required_text(),
+                        fmt.rules_keyboard(self.config.rules_url),
+                    )
+                    return
                 failed += 1
                 failures.append(f"{ref.payee_name}: {exc.code}")
                 continue
@@ -1944,6 +1965,9 @@ class TelegramApp:
                 telegram_user_id=user_id,
             )
         except ApiError as exc:
+            if exc.code == "RULES_REQUIRED":
+                self._rules_required(chat_id)
+                return
             self._say(chat_id, fmt.failure_text(exc.code, exc.message))
             return
         quote_id = str(quote.get("id") or "")

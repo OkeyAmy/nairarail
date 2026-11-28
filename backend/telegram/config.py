@@ -118,6 +118,12 @@ class TelegramConfig:
 
         return f"{self.receipt_base}/link?code={quote(str(code), safe='')}"
 
+    @property
+    def rules_url(self) -> str:
+        """The web rules/consent page for this payer."""
+
+        return f"{self.receipt_base}/app#rules"
+
     @classmethod
     def from_env(
         cls,

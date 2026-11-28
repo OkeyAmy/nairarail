@@ -512,6 +512,23 @@ details.card[open] > summary::after { content: "\2212"; }
 
 .inline-form { display: grid; gap: 12px; align-items: end; }
 
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: .9rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.check-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--green);
+  flex: 0 0 auto;
+}
+
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
 .chip {
   min-height: 44px;

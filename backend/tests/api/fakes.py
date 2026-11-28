@@ -76,6 +76,26 @@ def make_quote(
     return response.json()
 
 
+def make_rule(
+    client: Any,
+    *,
+    payer: str = PAYER,
+    per_payout_cap_usdc: int = 5_000_000,
+    weekly_cap_usdc: int = 20_000_000,
+    **overrides: Any,
+) -> dict:
+    payload = {
+        "per_payout_cap_usdc": per_payout_cap_usdc,
+        "weekly_cap_usdc": weekly_cap_usdc,
+        **overrides,
+    }
+    response = client.post(
+        "/v1/rules", json=payload, headers=dev_headers(payer)
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 
 def _memo(seed: str) -> str:
     return (

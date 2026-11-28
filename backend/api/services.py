@@ -24,6 +24,7 @@ from ..core.errors import (
     QUOTE_EXPIRED,
     RATE_TOO_LOW,
     RATE_UNAVAILABLE,
+    RULES_REQUIRED,
     SIMULATION_FAILED,
     UNKNOWN_OUTCOME,
     VALIDATION,
@@ -205,16 +206,28 @@ def check_payee_allowed(payee: Payee, rule: Rule | None) -> None:
             )
 
 
-def _weekly_cap(config: Config, rule: Rule | None) -> int:
-    return min(config.weekly_cap_usdc, rule.weekly_cap_usdc) if rule else config.weekly_cap_usdc
+def _weekly_cap(config: Config, rule: Rule) -> int:
+    """The payer's signed cap, never above the platform ceiling."""
+
+    return min(config.weekly_cap_usdc, rule.weekly_cap_usdc)
 
 
-def _per_payout_cap(config: Config, rule: Rule | None) -> int:
-    return (
-        min(config.max_payout_usdc, rule.per_payout_cap_usdc)
-        if rule
-        else config.max_payout_usdc
-    )
+def _per_payout_cap(config: Config, rule: Rule) -> int:
+    return min(config.max_payout_usdc, rule.per_payout_cap_usdc)
+
+
+def require_active_rule(store: Store, payer: str, *, now: int | None = None) -> Rule:
+    """A payout needs the payer's current, unexpired signed rule."""
+
+    now = now_epoch() if now is None else int(now)
+    rule = store.rules.latest(payer)
+    if rule is None or (rule.expires_at is not None and rule.expires_at <= now):
+        raise NairaError(
+            RULES_REQUIRED,
+            "Create and sign your payout rules first.",
+            status=409,
+        )
+    return rule
 
 
 def check_caps(
@@ -222,7 +235,7 @@ def check_caps(
     config: Config,
     payer: str,
     amount_in_usdc: int,
-    rule: Rule | None,
+    rule: Rule,
     *,
     extra_weekly: int = 0,
 ) -> None:
@@ -276,8 +289,23 @@ def create_rule(
     now: int | None = None,
 ) -> Rule:
     now = now_epoch() if now is None else int(now)
-    per_cap = int(per_payout_cap_usdc or config.max_payout_usdc)
-    weekly_cap = int(weekly_cap_usdc or config.weekly_cap_usdc)
+    if per_payout_cap_usdc is None or weekly_cap_usdc is None:
+        raise NairaError(
+            VALIDATION,
+            "per_payout_cap_usdc and weekly_cap_usdc are required",
+            detail={
+                "fields": [
+                    field
+                    for field, value in (
+                        ("per_payout_cap_usdc", per_payout_cap_usdc),
+                        ("weekly_cap_usdc", weekly_cap_usdc),
+                    )
+                    if value is None
+                ]
+            },
+        )
+    per_cap = int(per_payout_cap_usdc)
+    weekly_cap = int(weekly_cap_usdc)
     if per_cap <= 0 or weekly_cap <= 0:
         raise NairaError(VALIDATION, "caps must be greater than zero")
     if per_cap > weekly_cap:
@@ -285,6 +313,27 @@ def create_rule(
             VALIDATION,
             "per-payout cap cannot exceed the weekly cap",
             detail={"per_payout_cap_usdc": per_cap, "weekly_cap_usdc": weekly_cap},
+        )
+    # The platform limits are ceilings, not defaults. A rule may not exceed them.
+    if per_cap > config.max_payout_usdc:
+        raise NairaError(
+            VALIDATION,
+            "per-payout cap exceeds the platform ceiling",
+            detail={
+                "cap_type": "per_payout",
+                "cap_usdc": per_cap,
+                "platform_ceiling_usdc": config.max_payout_usdc,
+            },
+        )
+    if weekly_cap > config.weekly_cap_usdc:
+        raise NairaError(
+            VALIDATION,
+            "weekly cap exceeds the platform ceiling",
+            detail={
+                "cap_type": "weekly",
+                "cap_usdc": weekly_cap,
+                "platform_ceiling_usdc": config.weekly_cap_usdc,
+            },
         )
     if approval_threshold_usdc < 0 or min_rate_micro < 0:
         raise NairaError(VALIDATION, "rate and approval threshold cannot be negative")
@@ -386,7 +435,7 @@ def create_quote(
     if amount_in_usdc <= 0:
         raise NairaError(VALIDATION, "amount_in_usdc must be positive")
     payee = get_payee(store, payer, payee_id)
-    rule = store.rules.latest(payer)
+    rule = require_active_rule(store, payer, now=now)
     check_payee_allowed(payee, rule)
     check_caps(store, config, payer, amount_in_usdc, rule)
 
@@ -570,7 +619,7 @@ def create_payout(
 
     quote = _get_quote_for_fill(store, payer, quote_id, now=now)
     payee = get_payee(store, payer, quote.payee_id)
-    rule = store.rules.latest(payer)
+    rule = require_active_rule(store, payer, now=now)
     check_payee_allowed(payee, rule)
     check_caps(store, config, payer, quote.amount_in_usdc, rule)
 
@@ -856,7 +905,7 @@ def create_batch(
     if len(set(quote_ids)) != len(quote_ids):
         raise NairaError(VALIDATION, "quote_ids contains duplicates")
 
-    rule = store.rules.latest(payer)
+    rule = require_active_rule(store, payer, now=now)
     quotes: list[tuple[Quote, Payee]] = []
     total = 0
     for quote_id in quote_ids:
@@ -1160,6 +1209,7 @@ __all__ = [
     "get_payee",
     "metrics_snapshot",
     "quote_to_model",
+    "require_active_rule",
     "rule_to_signed_text",
     "settle",
     "submit_payout",

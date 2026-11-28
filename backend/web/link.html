@@ -147,6 +147,7 @@
   <section class="card" id="step-connect">
     <h2>Connect and sign</h2>
     <div class="providers" id="providers" aria-live="polite"></div>
+    <a class="button" id="open-phantom" href="https://phantom.app/" hidden>Open in Phantom</a>
     <p class="wallet" id="wallet-line" hidden>Connected: <span id="wallet">—</span></p>
     <button class="primary" id="sign" type="button" hidden>Sign to link</button>
     <p class="muted" id="hint">
@@ -187,6 +188,7 @@
   var signBtn = $("sign");
   var hintEl = $("hint");
   var returnEl = $("return");
+  var openPhantomEl = $("open-phantom");
 
   var activeProvider = null;
   var activeName = "";
@@ -292,6 +294,26 @@
     }
   }
 
+  function showOpenInPhantom() {
+    if (!openPhantomEl) return;
+    openPhantomEl.href = "https://phantom.app/ul/browse/" +
+      encodeURIComponent(window.location.href);
+    openPhantomEl.hidden = false;
+  }
+
+  function withTimeout(promise, ms, message) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error(message)); }, ms);
+      Promise.resolve(promise).then(function (value) {
+        clearTimeout(timer);
+        resolve(value);
+      }, function (error) {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+
   function providerList() {
     var found = [];
     var seen = [];
@@ -315,7 +337,8 @@
     if (busy) return;
     busy = true;
     setStatus("Connecting to " + entry.name + "…");
-    entry.provider.connect().then(function () {
+    withTimeout(entry.provider.connect(), 20000,
+      "The wallet did not respond. Open this page in Phantom.").then(function () {
       var publicKey = entry.provider.publicKey;
       if (!publicKey) throw new Error("The wallet did not share an address.");
       activeProvider = entry.provider;
@@ -330,9 +353,12 @@
     }).catch(function (error) {
       if (error && error.message === "The wallet did not share an address.") {
         fail("", error.message);
+      } else if (error && error.message) {
+        fail("", error.message);
       } else {
         fail("", "Connection was cancelled. Nothing was linked.");
       }
+      showOpenInPhantom();
     }).then(function () {
       busy = false;
     });
@@ -347,6 +373,7 @@
       empty.textContent = "No Solana wallet detected in this browser.";
       providersEl.appendChild(empty);
       hintEl.hidden = false;
+      showOpenInPhantom();
       return;
     }
     hintEl.hidden = providers.length > 0;

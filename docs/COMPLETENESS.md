@@ -36,13 +36,13 @@ every page/command in `docs/PAGES.md` either works or is explicitly marked
 | 12 | Telegram completeness | B10 | **done** | 159 tests; `/link` removed |
 | 13 | Vault mode in backend | B11 | **done** | devnet autonomous tx |
 | 14 | Web app (SPA) | B12 | **done** | 19 tests; SIWS; live |
-| 15 | Integration + full suite | orchestrator | **done** | 781 passed, 2 skipped |
+| 15 | Integration + full suite | orchestrator | **done** | 795 passed, 2 skipped |
 
 ## Acceptance run — 2026-11-28
 
 | Check | Result |
 |---|---|
-| `pytest backend/tests` | **781 passed, 2 skipped** |
+| `pytest backend/tests` | **795 passed, 2 skipped** |
 | Payer e2e | **PASS** — tx `3NqekXVyHZRwbYQ18dFAh756Lv95UKm2zGJjhPxtQBDeGS4J4mLAWdGkzsRHch7dN3YK9SeFLM4458gnN7WQZHhb` |
 | Live rate | 1,428,478,368 → 1,399,908,800; 0.1 USDC → 139.990880 cNGN |
 | Autonomous vault e2e | **PASS** — tx `3TDuQ7N1esn5HRoyaAWJVrLRyMR4QShdMYkMTzcYrjHX2QQyryfjveh9Pi2mqLUkZpRe1yQ3vYrCoz8nPWURqD1y` |
@@ -51,8 +51,11 @@ every page/command in `docs/PAGES.md` either works or is explicitly marked
 | `/link?code=…` | 200 with a valid code |
 | `/console` | 404 (dev gate off) |
 | `/r/<unknown>` | 404 |
-| Telegram tests | 159, `/link <wallet>` removed |
-| Web tests | 19, SIWS + no `X-Dev-Payer` |
+| Telegram tests | 164, `/link <wallet>` removed; rules from the payer |
+| Web tests | 23, SIWS + no `X-Dev-Payer` |
+
+| Rules | user-defined caps required; no config fallback; `RULES_REQUIRED` |
+| Web link, mock Phantom | happy path linked; no-provider deep link; 20 s hang timeout |
 
 Still manual:
 

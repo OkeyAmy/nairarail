@@ -32,7 +32,7 @@ Screens (hash routes inside `/app`):
 #/activity/<id>    one payout
 #/payees           saved payees
 #/payees/new       add a person
-#/rules            caps/allowlist, read-only
+#/rules            your limits: caps, min rate, approval, allowlist, expiry
 #/settings         linked wallet, network, sign out, links
 ```
 
@@ -159,6 +159,32 @@ The wallet-authenticated `GET /v1/desk/state` is not used for the rate card.
 Quote screens use the firm quote returned by `POST /v1/quotes`, which is the
 number a payout actually settles at.
 
+## Rules are user-defined
+
+`/app#/rules` fetches `GET /v1/rules`. If the payer has no rule, it renders an
+**empty** form; it never pre-fills the configured 5/20 USDC values. The form
+asks for:
+
+- per-payout cap (USDC, required);
+- weekly cap (USDC, required);
+- minimum rate (NGN per USDC, optional);
+- approval threshold (USDC, optional);
+- payee allowlist (checkboxes over saved payees, optional);
+- expiry (`datetime-local`, optional).
+
+Submitting sends `POST /v1/rules` with exactly those values
+(`per_payout_cap_usdc`, `weekly_cap_usdc`, `min_rate_micro`,
+`approval_threshold_usdc`, `payee_allowlist`, `expires_at`) and displays the
+rule returned by the API. `VALIDATION` is shown with its message; a per-payout
+cap above the weekly cap is caught before the request.
+
+Platform caps are labelled **platform maximum** and described as a service
+ceiling, not the payer's rule. The rules card shows only the user's values.
+
+If a quote or payout call returns `RULES_REQUIRED`, the SPA routes to the rules
+form with the typed code and message. Saving a rule clears the prompt; the
+payer can return to send and quote again.
+
 ## Errors and expiry
 
 - Every API failure is parsed as `{ok:false, code, message, detail}` and shown
@@ -198,10 +224,12 @@ Covered: the landing replacing the API root, deep-link shell, both static
 assets, endpoint names in the JS, the signature-login calls and bearer header,
 absence of the development header and server-side demo, `sessionStorage` token
 handling, absence of key material, the public `/v1/rate` source with no config
-fallback, no hardcoded fake rate, security headers,
-route escaping, traversal 404s, unknown routes, idempotent install, that the
-real API routes still work after mounting, and a live API test that signs a
-nonce and uses the issued bearer token.
+fallback, no hardcoded fake rate, security headers, route escaping, traversal
+404s, unknown routes, idempotent install, that the real API routes still work
+after mounting, a live API test that signs a nonce and uses the issued bearer
+token, empty rules-form fields with no config defaults, a rules POST with the
+user's values, `VALIDATION` explanation, and `RULES_REQUIRED` routing to the
+rules form.
 
 ## Not built here
 

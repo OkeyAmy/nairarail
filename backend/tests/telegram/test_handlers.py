@@ -371,6 +371,23 @@ def test_confirm_failure_shows_the_typed_code_and_no_money_moved():
     assert not any("Receipt:" in text for text in harness.transport.sent_texts())
 
 
+def test_confirm_when_rules_are_missing_shows_the_rules_link():
+    harness = linked_harness()
+    harness.api.add_payee("Ada", WALLET_B)
+    harness.send("/pay 5 Ada")
+    quote_id = quote_button(harness.transport.sent_markup()[-1], "Confirm").split(":")[1]
+    harness.api.payout_error = ApiError("RULES_REQUIRED", "rules required")
+
+    harness.callback(f"pay:{quote_id}")
+
+    edited = harness.transport.edited_texts()[-1]
+    assert "Code: RULES_REQUIRED" in edited
+    assert "No money moved." in edited
+    assert harness.transport.edited_markup()[-1]["inline_keyboard"][0][0][
+        "url"
+    ] == "https://nr.test/app#rules"
+
+
 def test_confirm_held_shows_held_and_no_money_moved():
     harness = linked_harness()
     harness.api.add_payee("Ada", WALLET_B)
@@ -540,30 +557,58 @@ def test_rules_show_the_active_signed_rule():
     text = harness.transport.sent_texts()[-1]
     assert "Your rules" in text
     assert "Per payout: 5.00 USDC" in text
+    assert "Per week: 20.00 USDC" in text
     assert f"Minimum rate: {fmt.format_rate(RATE_MICRO - 1_000_000)}" in text
+    assert "Ask me above: 10.00 USDC" in text
+    assert "Expires:" in text
     assert "Payees allowed: 2" in text
+    assert not [call for call in harness.api.calls if call[0] == "config"]
 
 
-def test_rules_fall_back_to_config_defaults():
+def test_rules_without_a_signed_rule_sends_to_the_web_app():
     harness = linked_harness()
 
     harness.send("/rules")
 
     text = harness.transport.sent_texts()[-1]
-    assert "No signed rules found" in text
-    assert "Per payout: 5.00 USDC" in text
+    assert "No rules yet — create and sign them in the web app" in text
+    assert "5.00 USDC" not in text
+    assert "20.00 USDC" not in text
+    assert not [call for call in harness.api.calls if call[0] == "config"]
+    markup = harness.transport.sent_markup()[-1]
+    button = markup["inline_keyboard"][0][0]
+    assert button["text"] == "Create rules in the web app"
+    assert button["url"] == "https://nr.test/app#rules"
 
 
-def test_rules_survive_an_api_failure():
+def test_rules_api_failure_is_typed_and_does_not_show_config_caps():
     harness = linked_harness()
     harness.api.fail("get_rules", "CHAIN_UNAVAILABLE", "down")
 
     harness.send("/rules")
 
     text = harness.transport.sent_texts()[-1]
-    assert "No signed rules found" in text
-    assert "Signed rules unavailable: CHAIN_UNAVAILABLE" in text
+    assert "Rules unavailable." in text
+    assert "Code: CHAIN_UNAVAILABLE" in text
     assert "No money moved." in text
+    assert "5.00 USDC" not in text
+    assert not [call for call in harness.api.calls if call[0] == "config"]
+
+
+def test_pay_without_signed_rules_shows_the_typed_message_and_link():
+    harness = linked_harness()
+    harness.api.add_payee("Ada", WALLET_B)
+    harness.api.fail("create_quote", "RULES_REQUIRED", "rules required")
+
+    harness.send("/pay 5 Ada")
+
+    text = harness.transport.sent_texts()[-1]
+    assert "Rules required." in text
+    assert "Code: RULES_REQUIRED" in text
+    assert "Payout failed." not in text
+    assert "No money moved." in text
+    markup = harness.transport.sent_markup()[-1]
+    assert markup["inline_keyboard"][0][0]["url"] == "https://nr.test/app#rules"
 
 
 # --------------------------------------------------------------------- payday
@@ -666,6 +711,40 @@ def test_payday_quote_failure_stops_before_any_payout():
     assert "OVER_CAP" in text
     assert "No money moved." in text
     assert not any(call[0] == "create_payout" for call in harness.api.calls)
+
+
+def test_payday_without_signed_rules_shows_the_typed_message_and_link():
+    harness = _payday_harness()
+    harness.api.fail("create_quote", "RULES_REQUIRED", "rules required")
+
+    harness.send("/payday")
+
+    text = harness.transport.sent_texts()[-1]
+    assert "Rules required." in text
+    assert "Code: RULES_REQUIRED" in text
+    assert "No money moved." in text
+    assert "Payout failed." not in text
+    markup = harness.transport.sent_markup()[-1]
+    assert markup["inline_keyboard"][0][0]["url"] == "https://nr.test/app#rules"
+    assert not any(call[0] == "create_payout" for call in harness.api.calls)
+
+
+def test_payday_confirm_when_rules_changed_shows_the_link_not_a_failure():
+    harness = _payday_harness()
+    harness.send("/payday")
+    token = quote_button(harness.transport.sent_markup()[-1], "Pay 2 payouts").split(":")[
+        1
+    ]
+    harness.api.payout_error = ApiError("RULES_REQUIRED", "rules required")
+
+    harness.callback(f"payday:{token}")
+
+    edited = harness.transport.edited_texts()[-1]
+    assert "Code: RULES_REQUIRED" in edited
+    assert "No money moved." in edited
+    assert harness.transport.edited_markup()[-1]["inline_keyboard"][0][0][
+        "url"
+    ] == "https://nr.test/app#rules"
 
 
 def test_deprecated_helper_shape_still_works():

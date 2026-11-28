@@ -10,6 +10,7 @@ from fakes import (
     dev_headers,
     make_payee,
     make_quote,
+    make_rule,
 )
 
 
@@ -65,6 +66,7 @@ def test_payee_name_cannot_be_blank(client):
 
 def test_quote_math_is_integer_base_units(client):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"], amount=5_000_000)
 
     assert quote["amount_in_usdc"] == 5_000_000
@@ -101,6 +103,7 @@ def test_quote_for_another_payers_payee_is_not_found(client):
 
 def test_quote_over_per_payout_cap(client):
     payee = make_payee(client)
+    make_rule(client, per_payout_cap_usdc=5_000_000)
     response = client.post(
         "/v1/quotes",
         json={"payee_id": payee["id"], "amount_in_usdc": 6_000_000},
@@ -125,6 +128,7 @@ def test_quote_amount_must_be_integer_not_float(client):
 
 def test_desk_paused_maps_to_typed_error(client, desk):
     payee = make_payee(client)
+    make_rule(client)
     desk.paused = True
     response = client.post(
         "/v1/quotes",
@@ -137,6 +141,7 @@ def test_desk_paused_maps_to_typed_error(client, desk):
 
 def test_quote_rate_comes_from_desk_not_config(client, desk):
     payee = make_payee(client)
+    make_rule(client)
     desk.rate_micro = 1_500_000_000
 
     quote = make_quote(client, payee["id"], amount=1_000_000)
@@ -149,6 +154,7 @@ def test_quote_rate_comes_from_desk_not_config(client, desk):
 
 def test_desk_without_rate_is_rate_unavailable(client, desk):
     payee = make_payee(client)
+    make_rule(client)
     # A desk adapter that quotes an amount but forgets the rate.
     desk.quote = lambda amount: {"amount_out_cngn": 1_000_000}
     response = client.post(
@@ -164,6 +170,7 @@ def test_desk_without_rate_is_rate_unavailable(client, desk):
 
 def test_b2_quote_shape_is_normalized(client, desk, config):
     payee = make_payee(client)
+    make_rule(client)
     desk.quote = lambda amount: {
         "amount_in_usdc": amount,
         "rate_micro": 1_400_000_000,
@@ -192,12 +199,7 @@ def test_b2_quote_shape_is_normalized(client, desk, config):
 
 def test_rule_minimum_rate_blocks_quote(client):
     payee = make_payee(client)
-    rule = client.post(
-        "/v1/rules",
-        json={"min_rate_micro": 1_500_000_000},
-        headers=dev_headers(PAYER),
-    )
-    assert rule.status_code == 200, rule.text
+    make_rule(client, min_rate_micro=1_500_000_000)
 
     response = client.post(
         "/v1/quotes",
@@ -215,12 +217,7 @@ def test_allowlist_blocks_payee_not_on_rule(client):
     second = make_payee(
         client, wallet=PAYEE_WALLET, name="Second"
     )
-    rule = client.post(
-        "/v1/rules",
-        json={"payee_allowlist": [first["id"]]},
-        headers=dev_headers(PAYER),
-    )
-    assert rule.status_code == 200, rule.text
+    make_rule(client, payee_allowlist=[first["id"]])
 
     response = client.post(
         "/v1/quotes",
@@ -235,6 +232,7 @@ def test_allowlist_blocks_payee_not_on_rule(client):
 
 def test_payee_with_allowlisted_false_is_refused(client):
     payee = make_payee(client, allowlisted=False)
+    make_rule(client)
     response = client.post(
         "/v1/quotes",
         json={"payee_id": payee["id"], "amount_in_usdc": 1_000_000},

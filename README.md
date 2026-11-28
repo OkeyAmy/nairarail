@@ -84,7 +84,7 @@ The desk quotes the live Jupiter rate minus the spread: on 2026-11-28, **1,428.4
 
 ## The rules
 
-The payer signs the limits once:
+The payer sets the limits once:
 
 - at most **X USDC per payout**;
 - at most **Y USDC per week**;
@@ -93,7 +93,7 @@ The payer signs the limits once:
 - ask me above **A USDC**;
 - stop now.
 
-The **SPL vault** enforces those rules on-chain for USDC: per-transaction cap, rolling 24-hour cap, destination allowlist, approval threshold, freeze, expiry and velocity. The agent signs `execute_spl`; the payer does not.
+The API requires those limits explicitly; the **SPL vault** enforces the on-chain caps for USDC: per-transaction cap, rolling 24-hour cap, destination allowlist, approval threshold, freeze, expiry and velocity. The agent signs `execute_spl`; the payer does not.
 
 ---
 

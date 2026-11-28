@@ -518,21 +518,37 @@ def test_receipts_api_failure_is_typed():
 
 
 # ------------------------------------------------------------------- /settings
-def test_settings_shows_wallet_limits_notifications_and_language():
+def test_settings_shows_the_payers_signed_limits_not_the_desk_defaults():
     harness = linked_harness()
-    harness.api.rules.append(dict(SAMPLE_RULE))
+    rule = dict(SAMPLE_RULE)
+    rule.update(per_payout_cap_usdc=7_000_000, weekly_cap_usdc=30_000_000)
+    harness.api.rules.append(rule)
 
     harness.send("/settings")
 
     text = harness.transport.sent_texts()[-1]
     assert f"Wallet: {WALLET_A[:4]}…{WALLET_A[-4:]}" in text
     assert "Rate source: GET /v1/rate (live source)" in text
-    assert "Limits: 5.00 USDC per payout · 20.00 USDC per week" in text
+    assert "Limits: 7.00 USDC per payout · 30.00 USDC per week" in text
+    assert "5.00 USDC" not in text and "20.00 USDC" not in text
     assert "Notifications: on" in text
     assert "Language: English" in text
     markup = harness.transport.sent_markup()[-1]
     assert button(markup, "Notifications: on")["callback_data"] == "settings:notify"
     assert button(markup, "Back to menu")["callback_data"] == "menu:home"
+
+
+def test_settings_without_signed_rules_never_shows_config_caps():
+    harness = linked_harness()
+
+    harness.send("/settings")
+
+    text = harness.transport.sent_texts()[-1]
+    assert "Limits: not set — create and sign rules in the web app" in text
+    assert "5.00 USDC" not in text
+    assert "20.00 USDC" not in text
+    assert not [call for call in harness.api.calls if call[0] == "config"]
+    assert ("get_rules", USER, WALLET_A) in harness.api.auth_calls
 
 
 def test_settings_unlinked_offers_a_link_button():

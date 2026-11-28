@@ -229,8 +229,8 @@ class ConfigResponse(ApiModel):
     mints: dict[str, str]
     desk: str
     dev_mode: bool
-    max_payout_usdc: int
-    weekly_cap_usdc: int
+    platform_max_payout_usdc: int
+    platform_weekly_cap_usdc: int
     rate_fallback_micro: int
     spread_bps: int
     version: str

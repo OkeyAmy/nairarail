@@ -78,6 +78,19 @@ def _create_payee_with_token(client, token: str, wallet: str = PAYEE_WALLET) -> 
     return response.json()
 
 
+def _create_rule_with_token(client, token: str) -> dict:
+    response = client.post(
+        "/v1/rules",
+        json={
+            "per_payout_cap_usdc": 5_000_000,
+            "weekly_cap_usdc": 20_000_000,
+        },
+        headers=_bearer_headers(token),
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def _create_quote_with_token(client, token: str, payee_id: str) -> dict:
     response = client.post(
         "/v1/quotes",
@@ -211,6 +224,7 @@ def test_auto_submit_refused_without_allow_flag(config, store, desk, chain):
     with TestClient(app, client=("127.0.0.1", 51234)) as client:
         token = _bearer(client)
         payee = _create_payee_with_token(client, token)
+        _create_rule_with_token(client, token)
         quote = _create_quote_with_token(client, token, payee["id"])
         response = client.post(
             "/v1/payouts",
@@ -228,6 +242,7 @@ def test_auto_submit_refused_from_non_loopback(config, store, desk, chain):
     with TestClient(app) as client:
         token = _bearer(client)
         payee = _create_payee_with_token(client, token)
+        _create_rule_with_token(client, token)
         quote = _create_quote_with_token(client, token, payee["id"])
         response = client.post(
             "/v1/payouts",

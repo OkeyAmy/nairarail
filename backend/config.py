@@ -211,8 +211,9 @@ class Config:
             "mints": {"usdc": self.usdc_mint, "cngn": self.cngn_mint},
             "desk": self.desk_wallet,
             "dev_mode": self.dev_mode,
-            "max_payout_usdc": self.max_payout_usdc,
-            "weekly_cap_usdc": self.weekly_cap_usdc,
+            # Platform ceilings. The payer's signed rule caps are separate.
+            "platform_max_payout_usdc": self.max_payout_usdc,
+            "platform_weekly_cap_usdc": self.weekly_cap_usdc,
             # Fixed-source fallback only. Live rates come from GET /v1/rate.
             "rate_fallback_micro": self.rate_micro,
             "spread_bps": self.spread_bps,

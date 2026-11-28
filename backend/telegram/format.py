@@ -28,6 +28,7 @@ ERROR_REASONS: dict[str, str] = {
     "DESK_INVENTORY": "The desk is short on naira inventory.",
     "DESK_PAUSED": "The desk is paused.",
     "QUOTE_EXPIRED": "The quote expired before it was confirmed.",
+    "RULES_REQUIRED": "This wallet has no signed payout rules.",
     "RATE_TOO_LOW": "The rate is below your minimum.",
     "CHAIN_ERROR": "The chain adapter rejected the transaction.",
     "CHAIN_UNAVAILABLE": "The chain service is unavailable.",
@@ -1003,8 +1004,8 @@ def settings_text(
     *,
     wallet: str | None,
     rate_source: str,
-    per_payout_cap_usdc: int,
-    weekly_cap_usdc: int,
+    per_payout_cap_usdc: int | None,
+    weekly_cap_usdc: int | None,
     notifications: bool,
     language: str,
     dev_mode: bool,
@@ -1012,14 +1013,15 @@ def settings_text(
     lines = ["Settings"]
     lines.append(f"Wallet: {short_wallet(wallet) if wallet else 'not linked'}")
     lines.append(f"Rate source: {rate_source}")
-    if per_payout_cap_usdc or weekly_cap_usdc:
-        limits = [
-            f"{format_usdc(per_payout_cap_usdc)} per payout",
-            f"{format_usdc(weekly_cap_usdc)} per week",
-        ]
-        lines.append(f"Limits: {' · '.join(limits)}")
+    if per_payout_cap_usdc is None and weekly_cap_usdc is None:
+        lines.append("Limits: not set — create and sign rules in the web app")
     else:
-        lines.append("Limits: not published by the API")
+        parts = []
+        if per_payout_cap_usdc is not None:
+            parts.append(f"{format_usdc(per_payout_cap_usdc)} per payout")
+        if weekly_cap_usdc is not None:
+            parts.append(f"{format_usdc(weekly_cap_usdc)} per week")
+        lines.append(f"Limits: {' · '.join(parts)}")
     lines.append(f"Notifications: {'on' if notifications else 'off'}")
     lines.append(f"Language: {'English' if language == 'en' else language}")
     lines.append(f"Mode: {'devnet / dev mode' if dev_mode else 'devnet'}")

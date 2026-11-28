@@ -15,6 +15,7 @@ from fakes import (
     dev_headers,
     make_payee,
     make_quote,
+    make_rule,
 )
 
 from backend.api.app import create_app
@@ -32,6 +33,7 @@ def _payout(client, quote_id: str, *, auto_submit: bool = False, payer: str = PA
 
 def test_build_payout_returns_unsigned_tx(client):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"], amount=5_000_000)
 
     response = _payout(client, quote["id"])
@@ -52,6 +54,7 @@ def test_build_payout_returns_unsigned_tx(client):
 
 def test_auto_submit_settles_and_returns_receipt(client, chain):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     response = _payout(client, quote["id"], auto_submit=True)
     assert response.status_code == 200, response.text
@@ -90,6 +93,7 @@ def test_auto_submit_settles_and_returns_receipt(client, chain):
 
 def test_submit_a_signed_transaction(client, desk):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     built = _payout(client, quote["id"]).json()["payout"]
 
@@ -117,6 +121,7 @@ def test_submit_a_signed_transaction(client, desk):
 
 def test_batch_builds_every_leg(client):
     payee = make_payee(client)
+    make_rule(client)
     first = make_quote(client, payee["id"], amount=2_000_000)
     second = make_quote(client, payee["id"], amount=3_000_000)
 
@@ -136,6 +141,7 @@ def test_batch_builds_every_leg(client):
 
 def test_batch_rejects_duplicate_quote_ids(client):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"], amount=1_000_000)
     response = client.post(
         "/v1/payouts/batch",
@@ -148,12 +154,7 @@ def test_batch_rejects_duplicate_quote_ids(client):
 
 def test_approval_threshold_holds_without_building(client):
     payee = make_payee(client)
-    rule = client.post(
-        "/v1/rules",
-        json={"approval_threshold_usdc": 1_000_000},
-        headers=dev_headers(PAYER),
-    )
-    assert rule.status_code == 200, rule.text
+    make_rule(client, approval_threshold_usdc=1_000_000)
 
     quote = make_quote(client, payee["id"], amount=5_000_000)
     response = _payout(client, quote["id"])
@@ -167,6 +168,7 @@ def test_approval_threshold_holds_without_building(client):
 
 def test_expired_quote_is_rejected(client, store):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     store.quotes.set_expires_at(quote["id"], 1)
 
@@ -179,6 +181,7 @@ def test_expired_quote_is_rejected(client, store):
 
 def test_unknown_outcome_is_never_retried(client, chain):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     chain.unknown_on_submit = True
 
@@ -203,6 +206,7 @@ def test_unknown_outcome_is_never_retried(client, chain):
 
 def test_simulation_failure_creates_no_payout(client, desk):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     desk.simulation_fails = True
 
@@ -234,6 +238,15 @@ def test_auto_submit_requires_dev_auth(client, config, store, desk, chain):
             headers=auth,
         )
         assert payee.status_code == 200, payee.text
+        rule = other.post(
+            "/v1/rules",
+            json={
+                "per_payout_cap_usdc": 5_000_000,
+                "weekly_cap_usdc": 20_000_000,
+            },
+            headers=auth,
+        )
+        assert rule.status_code == 200, rule.text
         quote = other.post(
             "/v1/quotes",
             json={"payee_id": payee.json()["id"], "amount_in_usdc": 1_000_000},
@@ -252,6 +265,7 @@ def test_auto_submit_requires_dev_auth(client, config, store, desk, chain):
 
 def test_payout_isolated_per_payer(client):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"])
     built = _payout(client, quote["id"]).json()["payout"]
 
@@ -280,6 +294,7 @@ def test_lazy_desk_port_auto_submit_uses_b2_mapping(
     app = create_app(cfg, store=store, desk=port, chain=chain, mount_optional=False)
     with TestClient(app, client=("127.0.0.1", 51234)) as b2_client:
         payee = make_payee(b2_client)
+        make_rule(b2_client)
         quote = make_quote(b2_client, payee["id"], amount=1_000_000)
         response = b2_client.post(
             "/v1/payouts",

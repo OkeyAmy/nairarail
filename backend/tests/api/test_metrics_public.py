@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from fakes import PAYER, dev_headers, make_payee, make_quote
+from fakes import PAYER, dev_headers, make_payee, make_quote, make_rule
 
 from backend.api.app import create_app
 
@@ -14,6 +14,7 @@ def test_public_metrics_route_is_owned_by_b5(
     client, config, store, desk, chain, monkeypatch
 ):
     payee = make_payee(client)
+    make_rule(client)
     quote = make_quote(client, payee["id"], amount=5_000_000)
     payout = client.post(
         "/v1/payouts",

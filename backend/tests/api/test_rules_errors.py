@@ -8,11 +8,25 @@ from fakes import (
     dev_headers,
     make_payee,
     make_quote,
+    make_rule,
 )
 
 
-def test_rule_defaults_and_versioning(client):
-    first = client.post("/v1/rules", json={}, headers=dev_headers(PAYER))
+def test_rule_requires_explicit_caps_and_versions(client):
+    missing = client.post("/v1/rules", json={}, headers=dev_headers(PAYER))
+    assert missing.status_code == 400
+    body = missing.json()
+    assert body["code"] == "VALIDATION"
+    assert set(body["detail"]["fields"]) == {
+        "per_payout_cap_usdc",
+        "weekly_cap_usdc",
+    }
+
+    first = client.post(
+        "/v1/rules",
+        json={"per_payout_cap_usdc": 5_000_000, "weekly_cap_usdc": 20_000_000},
+        headers=dev_headers(PAYER),
+    )
     assert first.status_code == 200, first.text
     rule_one = first.json()
     assert rule_one["version"] == 1
@@ -23,13 +37,18 @@ def test_rule_defaults_and_versioning(client):
 
     second = client.post(
         "/v1/rules",
-        json={"per_payout_cap_usdc": 2_000_000, "approval_threshold_usdc": 1_000_000},
+        json={
+            "per_payout_cap_usdc": 2_000_000,
+            "weekly_cap_usdc": 10_000_000,
+            "approval_threshold_usdc": 1_000_000,
+        },
         headers=dev_headers(PAYER),
     )
     assert second.status_code == 200, second.text
     rule_two = second.json()
     assert rule_two["version"] == 2
     assert rule_two["per_payout_cap_usdc"] == 2_000_000
+    assert rule_two["weekly_cap_usdc"] == 10_000_000
 
     listed = client.get("/v1/rules", headers=dev_headers(PAYER)).json()
     assert [row["version"] for row in listed] == [2, 1]
@@ -39,7 +58,11 @@ def test_rule_defaults_and_versioning(client):
 def test_rule_allowlist_must_reference_owned_payee(client):
     response = client.post(
         "/v1/rules",
-        json={"payee_allowlist": ["payee_missing"]},
+        json={
+            "per_payout_cap_usdc": 5_000_000,
+            "weekly_cap_usdc": 20_000_000,
+            "payee_allowlist": ["payee_missing"],
+        },
         headers=dev_headers(PAYER),
     )
     assert response.status_code == 400
@@ -50,25 +73,93 @@ def test_rule_allowlist_must_reference_owned_payee(client):
 def test_rule_caps_must_be_ordered(client):
     response = client.post(
         "/v1/rules",
-        json={"per_payout_cap_usdc": 10_000_000, "weekly_cap_usdc": 5_000_000},
+        json={"per_payout_cap_usdc": 4_000_000, "weekly_cap_usdc": 3_000_000},
         headers=dev_headers(PAYER),
     )
     assert response.status_code == 400
     assert response.json()["code"] == "VALIDATION"
+
+
+def test_rule_above_platform_ceiling_is_rejected(client):
+    response = client.post(
+        "/v1/rules",
+        json={"per_payout_cap_usdc": 6_000_000, "weekly_cap_usdc": 20_000_000},
+        headers=dev_headers(PAYER),
+    )
+    assert response.status_code == 400
+    body = response.json()
+    assert body["code"] == "VALIDATION"
+    assert body["detail"]["platform_ceiling_usdc"] == 5_000_000
 
 
 def test_rule_expiry_must_be_future(client):
     response = client.post(
         "/v1/rules",
-        json={"expires_at": 1},
+        json={
+            "per_payout_cap_usdc": 5_000_000,
+            "weekly_cap_usdc": 20_000_000,
+            "expires_at": 1,
+        },
         headers=dev_headers(PAYER),
     )
     assert response.status_code == 400
     assert response.json()["code"] == "VALIDATION"
 
 
+def test_quote_requires_an_active_rule(client):
+    payee = make_payee(client)
+    response = client.post(
+        "/v1/quotes",
+        json={"payee_id": payee["id"], "amount_in_usdc": 1_000_000},
+        headers=dev_headers(PAYER),
+    )
+    assert response.status_code == 409
+    body = response.json()
+    assert body["code"] == "RULES_REQUIRED"
+    assert body["message"] == "Create and sign your payout rules first."
+
+
+def test_payout_requires_an_active_rule(client, store):
+    payee = make_payee(client)
+    make_rule(client)
+    quote = make_quote(client, payee["id"], amount=1_000_000)
+    store.rules.deactivate(PAYER)
+
+    response = client.post(
+        "/v1/payouts",
+        json={"quote_id": quote["id"]},
+        headers=dev_headers(PAYER),
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "RULES_REQUIRED"
+
+
+def test_explicit_rule_caps_are_used_not_config(client):
+    payee = make_payee(client)
+    make_rule(client, per_payout_cap_usdc=2_000_000, weekly_cap_usdc=10_000_000)
+
+    response = client.post(
+        "/v1/quotes",
+        json={"payee_id": payee["id"], "amount_in_usdc": 3_000_000},
+        headers=dev_headers(PAYER),
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == "OVER_CAP"
+    assert body["detail"]["cap_usdc"] == 2_000_000
+
+
+def test_config_labels_platform_ceilings(client):
+    body = client.get("/v1/config").json()
+    assert body["platform_max_payout_usdc"] == 5_000_000
+    assert body["platform_weekly_cap_usdc"] == 20_000_000
+    assert "max_payout_usdc" not in body
+    assert "weekly_cap_usdc" not in body
+
+
 def test_weekly_cap_counts_built_payouts(client):
     payee = make_payee(client)
+    make_rule(client)
     for _ in range(4):
         quote = make_quote(client, payee["id"], amount=5_000_000)
         response = client.post(

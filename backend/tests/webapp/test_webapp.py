@@ -7,6 +7,7 @@ shipped script names the real API endpoints without leaking any key material.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -206,6 +207,92 @@ def test_rate_is_public_and_never_a_config_fallback() -> None:
     # Unavailable is a first-class state, not a number.
     assert 'text: "Rate unavailable"' in js
     assert "No rate is shown" in js
+
+
+def test_rules_form_is_empty_and_posts_user_values() -> None:
+    root = Path(__file__).resolve().parents[2] / "webapp"
+    js = (root / "static" / "app.js").read_text(encoding="utf-8")
+    start = js.index("function ruleForm(")
+    end = js.index("async function renderRules(")
+    form = js[start:end]
+
+    # Empty inputs: no config caps are baked into the form.
+    assert "value:" not in form
+    assert "state.config.max_payout_usdc" in form  # only the labelled ceiling text
+    assert "Platform maximum" in form
+    assert "per_payout_cap_usdc" in form
+    assert "weekly_cap_usdc" in form
+    assert "min_rate_micro" in form
+    assert "approval_threshold_usdc" in form
+    assert "payee_allowlist" in form
+    assert 'api("POST", "/v1/rules"' in form
+    assert "Platform defaults" not in js
+
+
+def test_rules_required_routes_to_the_form() -> None:
+    root = Path(__file__).resolve().parents[2] / "webapp"
+    js = (root / "static" / "app.js").read_text(encoding="utf-8")
+    assert "function routeToRules(" in js
+    snippet = js[js.index("function routeToRules("):]
+    snippet = snippet[:260]
+    assert "RULES_REQUIRED" in snippet
+    assert 'nav("rules")' in snippet
+    assert js.count("routeToRules(error)") >= 3
+
+
+def test_user_defined_rule_is_saved_verbatim(
+    api_app: TestClient, signing_key, payer: str
+) -> None:
+    challenge = api_app.post("/v1/auth/nonce", json={"wallet": payer}).json()
+    signature = b58encode(signing_key.sign(challenge["message"].encode("utf-8")).signature)
+    token = api_app.post(
+        "/v1/auth/verify",
+        json={"wallet": payer, "signature": signature, "nonce": challenge["nonce"]},
+    ).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    expires = int(time.time()) + 3600
+
+    response = api_app.post(
+        "/v1/rules",
+        json={
+            "per_payout_cap_usdc": 2_000_000,
+            "weekly_cap_usdc": 8_000_000,
+            "min_rate_micro": 1_450_000_000,
+            "approval_threshold_usdc": 1_000_000,
+            "payee_allowlist": [],
+            "expires_at": expires,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    rule = response.json()
+    assert rule["per_payout_cap_usdc"] == 2_000_000
+    assert rule["weekly_cap_usdc"] == 8_000_000
+    assert rule["min_rate_micro"] == 1_450_000_000
+    assert rule["approval_threshold_usdc"] == 1_000_000
+    assert rule["payee_allowlist"] == []
+    assert rule["expires_at"] == expires
+
+    listed = api_app.get("/v1/rules", headers=headers).json()
+    assert any(item["id"] == rule["id"] for item in listed)
+
+
+def test_rule_validation_is_explained(api_app: TestClient, signing_key, payer: str) -> None:
+    challenge = api_app.post("/v1/auth/nonce", json={"wallet": payer}).json()
+    signature = b58encode(signing_key.sign(challenge["message"].encode("utf-8")).signature)
+    token = api_app.post(
+        "/v1/auth/verify",
+        json={"wallet": payer, "signature": signature, "nonce": challenge["nonce"]},
+    ).json()["token"]
+    response = api_app.post(
+        "/v1/rules",
+        json={"per_payout_cap_usdc": 9_000_000, "weekly_cap_usdc": 8_000_000},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 400
+    payload = response.json()
+    assert payload["code"] == "VALIDATION"
+    assert "cannot exceed" in payload["message"]
 
 
 def test_web_sources_have_no_dev_header_or_server_demo() -> None:

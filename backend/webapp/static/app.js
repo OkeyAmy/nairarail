@@ -29,6 +29,9 @@
     rateError: null,
     payees: [],
     payouts: [],
+    rules: [],
+    rulePrompt: null,
+    ruleSaved: null,
     pending: null,
     failure: null,
     result: null,
@@ -168,6 +171,46 @@
     return Number(base);
   }
 
+  function parseOptionalUsdc(raw) {
+    var cleaned = String(raw || "").replace(/[,\s]/g, "");
+    if (!cleaned) {
+      return 0;
+    }
+    if (/^0+(?:\.0+)?$/.test(cleaned)) {
+      return 0;
+    }
+    return parseUsdc(cleaned);
+  }
+
+  function parseRateMicro(raw) {
+    var cleaned = String(raw || "").replace(/[,\s]/g, "");
+    if (!cleaned) {
+      return 0;
+    }
+    var match = /^(\d{1,7})(?:\.(\d{1,6}))?$/.exec(cleaned);
+    if (!match) {
+      throw fail("VALIDATION", "Enter a minimum rate in NGN per USDC, like 1450 or 1450.50.");
+    }
+    var frac = (match[2] || "").padEnd(6, "0");
+    var micro = BigInt(match[1]) * BigInt(1000000) + BigInt(frac);
+    if (micro > BigInt("9007199254740991")) {
+      throw fail("VALIDATION", "That rate is too large.");
+    }
+    return Number(micro);
+  }
+
+  function dateToEpoch(raw) {
+    var value = String(raw || "").trim();
+    if (!value) {
+      return null;
+    }
+    var parsed = Date.parse(value);
+    if (!isFinite(parsed)) {
+      throw fail("VALIDATION", "Enter a valid rule expiry.");
+    }
+    return Math.floor(parsed / 1000);
+  }
+
   function base64ToBytes(text) {
     var binary = atob(String(text || "").replace(/\s+/g, ""));
     var bytes = new Uint8Array(binary.length);
@@ -301,6 +344,9 @@
     state.pending = null;
     state.failure = null;
     state.result = null;
+    state.rules = [];
+    state.rulePrompt = null;
+    state.ruleSaved = null;
     state.sending = false;
     state.authError = reason || null;
     try {
@@ -347,6 +393,12 @@
       return code + " \u2014 " + message + " Do not retry.";
     }
     return code + " \u2014 " + message + " No money moved.";
+  }
+
+  function routeToRules(error) {
+    state.rulePrompt = error || fail("RULES_REQUIRED", "A payout rule is required first.");
+    state.failure = null;
+    nav("rules");
   }
 
   // -------------------------------------------------------------------- api
@@ -1224,7 +1276,8 @@
     var formError = h("p", { class: "form-error", hidden: true });
     var submit = h("button", { class: "btn btn-primary btn-wide", type: "submit", text: "Get quote" });
     var cap = state.config && state.config.max_payout_usdc
-      ? "Per-payout cap " + usdc(state.config.max_payout_usdc) + "."
+      ? "Platform maximum per payout: " + usdc(state.config.max_payout_usdc) +
+        ". Your saved rule can be lower."
       : "";
 
     select.addEventListener("change", function () {
@@ -1260,7 +1313,8 @@
             }
           })
         ),
-        cap ? h("p", { class: "hint", text: cap }) : null
+        cap ? h("p", { class: "hint", text: cap }) : null,
+        h("p", { class: "hint" }, h("a", { href: "#/rules", text: "Set your payout rules" }))
       ),
       h("div", { class: "card" },
         h("h2", { text: "Payee" }),
@@ -1301,6 +1355,10 @@
         state.draft = { payeeId: payeeId, amountText: amount.value };
         nav("send/quote");
       } catch (error) {
+        if (error.code === "RULES_REQUIRED") {
+          routeToRules(error);
+          return;
+        }
         if (!hasSession()) {
           renderApp();
           return;
@@ -1493,6 +1551,10 @@
       state.failure = null;
       renderApp();
     } catch (error) {
+      if (error.code === "RULES_REQUIRED") {
+        routeToRules(error);
+        return;
+      }
       state.failure = error;
       nav("send/failed");
     }
@@ -1537,6 +1599,10 @@
       state.quote = null;
       nav("send/done");
     } catch (error) {
+      if (error.code === "RULES_REQUIRED") {
+        routeToRules(error);
+        return;
+      }
       state.failure = error;
       nav("send/failed");
     } finally {
@@ -1564,6 +1630,10 @@
       state.quote = null;
       nav("send/done");
     } catch (error) {
+      if (error.code === "RULES_REQUIRED") {
+        routeToRules(error);
+        return;
+      }
       state.failure = error;
       nav("send/failed");
     } finally {
@@ -1903,64 +1973,238 @@
   }
 
   // ------------------------------------------------------------------ rules
+  function ruleFacts(rule) {
+    var allowed = (rule.payee_allowlist || []).map(function (id) {
+      return (findPayee(id) || {}).name || short(id, 4);
+    }).join(", ") || "no payee restriction";
+    return h("dl", { class: "kv" },
+      kvRow("Per payout", usdc(rule.per_payout_cap_usdc)),
+      kvRow("Per week", usdc(rule.weekly_cap_usdc)),
+      kvRow("Minimum rate", rule.min_rate_micro ? rateNaira(rule.min_rate_micro) + " / USDC" : "none", { soft: !rule.min_rate_micro }),
+      kvRow("Ask above", rule.approval_threshold_usdc ? usdc(rule.approval_threshold_usdc) : "never", { soft: !rule.approval_threshold_usdc }),
+      kvRow("Allowed payees", allowed, { soft: true }),
+      kvRow("Expires", rule.expires_at ? new Date(rule.expires_at * 1000).toLocaleString() : "never", { soft: true })
+    );
+  }
+
+  function ruleCard(rule) {
+    return h("div", { class: "card" },
+      h("div", { class: "screen-head" },
+        h("h2", { text: "Your rule v" + rule.version }),
+        h("span", { class: rule.active ? "badge badge-ok" : "badge", text: rule.active ? "active" : "inactive" })
+      ),
+      ruleFacts(rule)
+    );
+  }
+
+  function ruleForm(payees) {
+    var perPayout = h("input", {
+      name: "per_payout",
+      inputmode: "decimal",
+      autocomplete: "off",
+      placeholder: "Your per-payout limit",
+      required: true
+    });
+    var weekly = h("input", {
+      name: "weekly",
+      inputmode: "decimal",
+      autocomplete: "off",
+      placeholder: "Your weekly limit",
+      required: true
+    });
+    var minRate = h("input", {
+      name: "min_rate",
+      inputmode: "decimal",
+      autocomplete: "off",
+      placeholder: "Optional, e.g. 1450"
+    });
+    var approval = h("input", {
+      name: "approval",
+      inputmode: "decimal",
+      autocomplete: "off",
+      placeholder: "Optional; ask me above this"
+    });
+    var expiry = h("input", {
+      name: "expiry",
+      type: "datetime-local"
+    });
+
+    var allowList = h("div", { class: "stack-tight" });
+    if (payees.length) {
+      payees.forEach(function (payee) {
+        var box = h("input", { type: "checkbox", "data-payee-id": payee.id });
+        allowList.appendChild(h("label", { class: "check-row" },
+          box,
+          h("span", { text: payee.name + " — " + short(payee.wallet, 4) })
+        ));
+      });
+    } else {
+      allowList.appendChild(h("p", { class: "small muted", text: "No saved payees yet. Leaving this empty means no payee restriction." }));
+    }
+
+    var platform = state.config
+      ? "Platform maximum: " + usdc(state.config.max_payout_usdc) + " per payout and " +
+        usdc(state.config.weekly_cap_usdc) + " per week. This is a service ceiling, not your rule."
+      : "The platform also enforces a service ceiling. Your rule is the lower of the two.";
+
+    var formError = h("p", { class: "form-error", hidden: true });
+    var submit = h("button", { class: "btn btn-primary btn-wide", type: "submit", text: "Save rule" });
+
+    var form = h("form", { class: "stack", novalidate: true },
+      h("div", { class: "form-row" },
+        h("label", { class: "field" },
+          h("span", { text: "Per-payout cap (USDC)" }),
+          perPayout
+        ),
+        h("label", { class: "field" },
+          h("span", { text: "Weekly cap (USDC)" }),
+          weekly
+        )
+      ),
+      h("div", { class: "form-row" },
+        h("label", { class: "field" },
+          h("span", { text: "Minimum rate (NGN per USDC)" }),
+          minRate,
+          h("p", { class: "hint", text: "Leave empty if any rate is acceptable." })
+        ),
+        h("label", { class: "field" },
+          h("span", { text: "Ask me above (USDC)" }),
+          approval,
+          h("p", { class: "hint", text: "Payouts above this threshold are held for approval." })
+        )
+      ),
+      h("label", { class: "field" },
+        h("span", { text: "Expires (optional)" }),
+        expiry
+      ),
+      h("div", { class: "field" },
+        h("span", { text: "Payee allowlist" }),
+        allowList,
+        h("p", { class: "hint", text: "Select the people this rule may pay. None selected means no payee restriction." })
+      ),
+      h("p", { class: "hint-box", text: platform }),
+      formError,
+      submit
+    );
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      setInlineError(formError, "");
+      submit.disabled = true;
+      submit.textContent = "Saving rule…";
+      try {
+        var perBase = parseUsdc(perPayout.value);
+        var weeklyBase = parseUsdc(weekly.value);
+        if (perBase > weeklyBase) {
+          throw fail("VALIDATION", "The per-payout cap cannot exceed the weekly cap.");
+        }
+        var approvalBase = parseOptionalUsdc(approval.value);
+        var minRateMicro = parseRateMicro(minRate.value);
+        var expiresAt = dateToEpoch(expiry.value);
+        var allowlist = Array.prototype.slice
+          .call(allowList.querySelectorAll("input[type=checkbox]:checked"))
+          .map(function (box) { return box.dataset.payeeId; });
+
+        var body = {
+          per_payout_cap_usdc: perBase,
+          weekly_cap_usdc: weeklyBase,
+          min_rate_micro: minRateMicro,
+          approval_threshold_usdc: approvalBase,
+          payee_allowlist: allowlist
+        };
+        if (expiresAt !== null) {
+          body.expires_at = expiresAt;
+        }
+        var rule = await api("POST", "/v1/rules", body);
+        state.ruleSaved = rule;
+        state.rulePrompt = null;
+        state.rules = [rule].concat(state.rules.filter(function (item) {
+          return item.id !== rule.id;
+        }));
+        toast("Rule saved.");
+        renderApp();
+      } catch (error) {
+        var extra = error.code === "RULES_REQUIRED"
+          ? " The API still needs a rule before it will quote or pay."
+          : "";
+        setInlineError(formError, errorLine(error) + extra);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Save rule";
+      }
+    });
+
+    return form;
+  }
+
   async function renderRules(token) {
     if (!hasSession()) {
       await renderSignedOut(token);
       return;
     }
-    mount(loadingView("Loading rules\u2026"));
-    try {
-      var rules = await api("GET", "/v1/rules");
-      if (token !== state.tokenSeq) {
-        return;
-      }
-      if (!hasSession()) {
-        await renderSignedOut(token);
-        return;
-      }
-      var cards = (Array.isArray(rules) ? rules : []).map(function (rule) {
-        var allowed = (rule.payee_allowlist || []).map(function (id) {
-          return (findPayee(id) || {}).name || short(id, 4);
-        }).join(", ") || "none";
-        return h("div", { class: "card" },
-          h("div", { class: "screen-head" },
-            h("h2", { text: "Rule v" + rule.version }),
-            h("span", { class: rule.active ? "badge badge-ok" : "badge", text: rule.active ? "active" : "inactive" })
-          ),
-          h("dl", { class: "kv" },
-            kvRow("Per payout", usdc(rule.per_payout_cap_usdc)),
-            kvRow("Per week", usdc(rule.weekly_cap_usdc)),
-            kvRow("Minimum rate", rateNaira(rule.min_rate_micro) + " / USDC"),
-            kvRow("Ask above", usdc(rule.approval_threshold_usdc)),
-            kvRow("Allowed payees", allowed, { soft: true }),
-            kvRow("Expires", rule.expires_at ? new Date(rule.expires_at * 1000).toLocaleDateString() : "never", { soft: true })
-          )
-        );
-      });
-      var defaults = state.config
-        ? h("div", { class: "card card-flat" },
-          h("h3", { text: "Platform defaults" }),
-          h("dl", { class: "kv" },
-            kvRow("Per payout", usdc(state.config.max_payout_usdc)),
-            kvRow("Per week", usdc(state.config.weekly_cap_usdc))
-          )
-        )
-        : null;
-      mount(h("div", { class: "stack" },
-        screenHead("Rules", h("a", { class: "btn btn-small btn-ghost", href: "#/settings", text: "Settings" })),
-        h("p", { class: "small muted", text: "Rules become a signed text version. Until the consent flow ships, the API enforces these caps and allowlists server-side." }),
-        cards.length ? cards : h("div", { class: "card" }, h("h2", { text: "No signed rules" }), h("p", { class: "small muted", text: "The platform defaults apply to this wallet." })),
-        defaults
-      ));
-    } catch (error) {
-      if (token !== state.tokenSeq) {
-        return;
-      }
+    mount(loadingView("Loading rules…"));
+    var results = await Promise.allSettled([
+      api("GET", "/v1/rules"),
+      api("GET", "/v1/payees")
+    ]);
+    if (token !== state.tokenSeq) {
+      return;
+    }
+    if (!hasSession()) {
+      await renderSignedOut(token);
+      return;
+    }
+    if (results[0].status === "rejected") {
       mount(h("div", { class: "stack" },
         screenHead("Rules"),
-        errorCard(error, { retry: renderApp })
+        errorCard(results[0].reason, { retry: renderApp })
       ));
+      return;
     }
+    var rules = Array.isArray(results[0].value) ? results[0].value : [];
+    var payees = results[1].status === "fulfilled" && Array.isArray(results[1].value)
+      ? results[1].value
+      : [];
+    state.rules = rules;
+    state.payees = payees;
+    var saved = state.ruleSaved;
+    state.ruleSaved = null;
+
+    var prompt = state.rulePrompt;
+    var cards = rules.map(ruleCard);
+    var platform = state.config
+      ? h("div", { class: "card card-flat" },
+        h("h3", { text: "Platform maximum" }),
+        h("p", { class: "small muted", text: "A service ceiling, not your rule. Your rule can be lower; the API uses the lower value." }),
+        h("dl", { class: "kv" },
+          kvRow("Per payout ceiling", usdc(state.config.max_payout_usdc)),
+          kvRow("Weekly ceiling", usdc(state.config.weekly_cap_usdc))
+        )
+      )
+      : null;
+
+    mount(h("div", { class: "stack" },
+      screenHead("Rules", h("a", { class: "btn btn-small btn-ghost", href: "#/settings", text: "Settings" })),
+      prompt ? h("div", { class: "alert alert-warn" },
+        h("strong", { text: (prompt.code || "RULES_REQUIRED") + ". " }),
+        prompt.message || "A payout rule is required before quoting or paying."
+      ) : null,
+      h("p", { class: "small muted", text: "These are your limits. Set them yourself; the platform maximum is only a ceiling." }),
+      saved ? h("div", { class: "card card-ok" },
+        h("h2", { text: "Rule saved" }),
+        h("p", { class: "small", text: "The API returned this rule." }),
+        ruleFacts(saved)
+      ) : null,
+      cards.length ? cards : h("div", { class: "card" },
+        h("h2", { text: "No rule yet" }),
+        h("p", { class: "small muted", text: "Quoting and paying may be blocked until you set one." })
+      ),
+      h("div", { class: "card" },
+        h("h2", { text: cards.length ? "Set a new rule" : "Set your rule" }),
+        ruleForm(payees)
+      ),
+      platform
+    ));
   }
 
   // --------------------------------------------------------------- settings
