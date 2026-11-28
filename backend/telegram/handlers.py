@@ -145,40 +145,6 @@ class ApiClient(Protocol):
     ) -> Mapping[str, Any]:
         ...
 
-    def vault_status(
-        self, *, telegram_user_id: int | None = None
-    ) -> Mapping[str, Any]:
-        return dict(
-            self._request(
-                "GET",
-                "/v1/vault",
-                telegram_user_id=telegram_user_id,
-            )
-            or {}
-        )
-
-    def vault_pay(
-        self,
-        payer: str,
-        payee_id: str,
-        amount_in_usdc: int,
-        *,
-        telegram_user_id: int | None = None,
-    ) -> Mapping[str, Any]:
-        return dict(
-            self._request(
-                "POST",
-                "/v1/vault/pay",
-                payer=payer,
-                telegram_user_id=telegram_user_id,
-                body={
-                    "payee_id": payee_id,
-                    "amount_usdc": int(amount_in_usdc),
-                },
-            )
-            or {}
-        )
-
     def create_rule(
         self,
         payer: str,
@@ -444,6 +410,40 @@ class HttpApiClient:
                 payer=payer,
                 telegram_user_id=telegram_user_id,
                 body=body,
+            )
+            or {}
+        )
+
+    def vault_status(
+        self, *, telegram_user_id: int | None = None
+    ) -> Mapping[str, Any]:
+        return dict(
+            self._request(
+                "GET",
+                "/v1/vault",
+                telegram_user_id=telegram_user_id,
+            )
+            or {}
+        )
+
+    def vault_pay(
+        self,
+        payer: str,
+        payee_id: str,
+        amount_in_usdc: int,
+        *,
+        telegram_user_id: int | None = None,
+    ) -> Mapping[str, Any]:
+        return dict(
+            self._request(
+                "POST",
+                "/v1/vault/pay",
+                payer=payer,
+                telegram_user_id=telegram_user_id,
+                body={
+                    "payee_id": payee_id,
+                    "amount_usdc": int(amount_in_usdc),
+                },
             )
             or {}
         )
