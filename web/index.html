@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>NairaRail — pay people in naira, from USDC, on Solana</title>
+    <meta
+      name="description"
+      content="Pay people in naira, from USDC, on Solana. Firm rate, atomic USDC to cNGN settlement, on-chain guard limits, and a receipt both sides can verify."
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="/theme-init.js"></script>
+  </head>
+  <body>
+    <!--
+      Static stand-in for the landing page. React replaces it on hydration;
+      crawlers and contract checks see the core product copy immediately.
+    -->
+    <div id="root">
+      <main class="mx-auto max-w-5xl px-5">
+        <section class="max-w-xl pt-14 pb-16 md:pt-20">
+          <p class="text-xs font-semibold uppercase tracking-wide">Solana devnet · test funds</p>
+          <h1 class="font-display text-5xl leading-[1.08] tracking-tight md:text-6xl">
+            Pay people in naira,<br />from USDC, on Solana.
+          </h1>
+          <p class="mt-5 max-w-md text-[15px] leading-relaxed">
+            Send USDC. The recipient gets cNGN in the same atomic transaction — at a rate you can see, inside limits you set, with a receipt both sides can verify.
+          </p>
+          <p class="mt-7">
+            <a href="/app" class="inline-flex rounded-xl px-5 py-3.5 text-sm font-semibold">Start a payout</a>
+          </p>
+        </section>
+      </main>
+    </div>
+    <noscript>
+      <p>
+        JavaScript is off. NairaRail pays people in cNGN from USDC on Solana devnet (test funds only).
+        The API remains available at <code>/v1</code>.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

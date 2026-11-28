@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import html
 import logging
+import mimetypes
 from pathlib import Path
 from typing import Any
 
@@ -34,13 +35,51 @@ logger = logging.getLogger("nairarail.webapp")
 router = APIRouter(tags=["webapp"], include_in_schema=False)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WEB_DIST_DIR = REPO_ROOT / "web" / "dist"
 
 ASSET_TYPES = {
     "app.js": "text/javascript; charset=utf-8",
     "app.css": "text/css; charset=utf-8",
 }
 
+DIST_ALLOWED_PREFIXES = ("assets", "images", "logos", "flags")
+DIST_ALLOWED_ROOT_FILES = ("icon.svg", "theme-init.js")
+
 TAB_ROUTES = ("", "send", "activity", "settings")
+
+
+def _dist_index() -> Path | None:
+    candidate = WEB_DIST_DIR / "index.html"
+    return candidate if candidate.is_file() else None
+
+
+def _render_dist_html(*, route: str | None = None, noindex: bool = False) -> str | None:
+    index_path = _dist_index()
+    if index_path is None:
+        return None
+    content = index_path.read_text(encoding="utf-8")
+    tags: list[str] = []
+    if noindex:
+        tags.append('<meta name="robots" content="noindex">')
+    if route is not None:
+        tags.append(f'<meta name="nr-route" content="{html.escape(route, quote=True)}">')
+    if tags:
+        injection = "\n    ".join(tags) + "\n  </head>"
+        content = content.replace("</head>", injection, 1)
+    return content
+
+
+def _safe_dist_file(rel_path: str) -> Path | None:
+    base = WEB_DIST_DIR.resolve()
+    if not base.is_dir():
+        return None
+    candidate = (base / rel_path).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError:
+        return None
+    return candidate if candidate.is_file() else None
 
 
 # --------------------------------------------------------------------- helpers
@@ -73,10 +112,10 @@ def _csp(config: Config) -> str:
         (
             "default-src 'self'",
             "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net",
-            "style-src 'self'",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "img-src 'self' data:",
             f"connect-src {' '.join(connect)}",
-            "font-src 'self'",
+            "font-src 'self' https://fonts.gstatic.com",
             "object-src 'none'",
             "base-uri 'none'",
             "form-action 'self'",
@@ -287,10 +326,58 @@ APP_SHELL = """<!doctype html>
 @router.get("/", response_class=HTMLResponse)
 def landing(request: Request) -> HTMLResponse:
     config = _config(request)
+    dist_body = _render_dist_html()
     return HTMLResponse(
-        LANDING_HTML,
+        dist_body if dist_body is not None else LANDING_HTML,
         status_code=200,
         headers=_headers(config),
+    )
+
+
+@router.get("/guide/{path:path}", response_class=HTMLResponse)
+@router.get("/guide", response_class=HTMLResponse)
+def guide_shell(request: Request, path: str = "") -> HTMLResponse:
+    config = _config(request)
+    dist_body = _render_dist_html(route=f"guide/{path}" if path else "guide")
+    if dist_body is None:
+        return HTMLResponse(LANDING_HTML, status_code=200, headers=_headers(config))
+    return HTMLResponse(dist_body, status_code=200, headers=_headers(config))
+
+
+@router.get("/icon.svg")
+@router.get("/theme-init.js")
+def dist_root_file(request: Request) -> Response:
+    name = request.url.path.lstrip("/")
+    if name not in DIST_ALLOWED_ROOT_FILES:
+        return _json_error(404, "static asset not found")
+    path = _safe_dist_file(name)
+    if path is None:
+        return _json_error(404, "static asset not found")
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers=_headers(_config(request), cache="public, max-age=3600"),
+    )
+
+
+@router.get("/assets/{asset:path}")
+@router.get("/images/{asset:path}")
+@router.get("/logos/{asset:path}")
+@router.get("/flags/{asset:path}")
+def dist_bundle_asset(request: Request, asset: str) -> Response:
+    prefix = request.url.path.lstrip("/").split("/", 1)[0]
+    if prefix not in DIST_ALLOWED_PREFIXES:
+        return _json_error(404, "static asset not found")
+    path = _safe_dist_file(f"{prefix}/{asset}")
+    if path is None:
+        return _json_error(404, "static asset not found")
+    media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    cache = "public, max-age=31536000, immutable" if prefix == "assets" else "public, max-age=86400"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers=_headers(_config(request), cache=cache),
     )
 
 
@@ -347,6 +434,9 @@ def _asset(request: Request, name: str) -> Response:
 @router.get("/app", response_class=HTMLResponse)
 def app_shell(request: Request, path: str = "") -> HTMLResponse:
     config = _config(request)
+    dist_body = _render_dist_html(route=path, noindex=True)
+    if dist_body is not None:
+        return HTMLResponse(dist_body, status_code=200, headers=_headers(config))
     body = APP_SHELL.replace("__ROUTE__", html.escape(path, quote=True))
     return HTMLResponse(body, status_code=200, headers=_headers(config))
 

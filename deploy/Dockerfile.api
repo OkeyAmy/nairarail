@@ -3,6 +3,19 @@
 # Build context is the repository root:
 #   docker build -f deploy/Dockerfile.api .
 
+FROM node:22-slim AS web-builder
+
+WORKDIR /src
+RUN corepack enable && corepack prepare pnpm@12.16.1 --activate
+
+COPY docs /src/docs
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml /src/web/
+WORKDIR /src/web
+RUN pnpm install --frozen-lockfile
+
+COPY web /src/web
+RUN pnpm build
+
 FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,8 +31,9 @@ RUN adduser --disabled-password --gecos "" --uid 10001 nairarail
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
-# Runtime code. Tests and local SQLite state are not needed in the image.
+# Runtime code and compiled React frontend. Tests and local SQLite state are excluded.
 COPY backend /app/backend
+COPY --from=web-builder /src/web/dist /app/web/dist
 RUN rm -rf /app/backend/var /app/backend/chain/node_modules \
     && find /app/backend -type d -name __pycache__ -prune -exec rm -rf {} + \
     && mkdir -p /data \

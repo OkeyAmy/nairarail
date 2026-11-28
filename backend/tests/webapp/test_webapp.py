@@ -95,11 +95,17 @@ def test_app_shell_and_deep_links(client: TestClient) -> None:
     assert shell.status_code == 200
     assert shell.headers["content-type"].startswith("text/html")
     text = shell.text
-    assert "/app/static/app.js" in text
-    assert "/app/static/app.css" in text
-    assert 'data-tab="send"' in text
-    assert 'data-tab="activity"' in text
-    assert 'data-tab="settings"' in text
+    if "/assets/" in text:
+        # Compiled React frontend (web/dist)
+        assert "/theme-init.js" in text
+        assert 'id="root"' in text
+    else:
+        # Fallback vanilla shell when web/dist is absent
+        assert "/app/static/app.js" in text
+        assert "/app/static/app.css" in text
+        assert 'data-tab="send"' in text
+        assert 'data-tab="activity"' in text
+        assert 'data-tab="settings"' in text
     assert "devnet" in text.lower()
 
     deep = client.get("/app/send/quote")
@@ -114,8 +120,8 @@ def test_shell_escapes_the_reflected_route(client: TestClient) -> None:
     body = response.text
     assert raw not in body
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
-    # The only script that may appear is the app bundle itself.
-    assert body.count("<script") == 1
+    # No injected script tags beyond the shell's own static script includes.
+    assert body.count("<script") <= 2
 
 
 def test_shell_is_noindex(client: TestClient) -> None:
