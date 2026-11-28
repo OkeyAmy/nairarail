@@ -11,6 +11,7 @@ import {
   Layers,
   ListTree,
   Rocket,
+  ShieldCheck,
   Sparkles,
   X,
   type LucideIcon,
@@ -18,6 +19,7 @@ import {
 import { Shell } from "../components/Shell";
 
 import productDoc from "../../../docs/PRODUCT.md?raw";
+import vaultDoc from "../../../docs/VAULT.md?raw";
 import archDoc from "../../../docs/ARCHITECTURE.md?raw";
 import proofDoc from "../../../docs/PROOF.md?raw";
 import pagesDoc from "../../../docs/PAGES.md?raw";
@@ -40,6 +42,14 @@ const PAGES: Page[] = [
     icon: Sparkles,
     cover: "/images/friends.webp",
     body: productDoc,
+  },
+  {
+    slug: "vault",
+    title: "Vault",
+    blurb: "What the program-owned vault is, who can spend it, and when to use it.",
+    icon: ShieldCheck,
+    cover: "/images/meter.webp",
+    body: vaultDoc,
   },
   {
     slug: "architecture",

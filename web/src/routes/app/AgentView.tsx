@@ -306,10 +306,13 @@ function VaultCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
-            Mandate vault · demo
+            Mandate vault
           </p>
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-            The agent pays from this vault inside your signed caps. No wallet signature for this path.
+            The agent pays from this vault inside your signed caps. No wallet signature for this path.{" "}
+            <a href="/guide/vault" className="underline underline-offset-2" style={{ color: "var(--accent)" }}>
+              What is the vault?
+            </a>
           </p>
         </div>
         <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>

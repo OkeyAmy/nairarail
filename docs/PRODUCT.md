@@ -90,9 +90,9 @@ confirms. A payout whose outcome is unknown is never retried blindly.
 The rules are shown as **text**, and the payer signs the text. A changed rule is
 a new version; old approvals do not carry over.
 
-Today the native-SOL vault enforces these on-chain. USDC enforcement needs the
-SPL vault (next program change); until then the desk and the app enforce them,
-and the program fails closed on non-native mints.
+The SPL vault is deployed on devnet and enforces these on-chain for the USDC
+corridor. The native-SOL vault remains available for the older path; the program
+fails closed on mints it does not know.
 
 ## 7. Surfaces
 
